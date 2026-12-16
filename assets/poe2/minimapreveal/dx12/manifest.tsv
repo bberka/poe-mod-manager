@@ -1,0 +1,5 @@
+# minimapreveal: GGG's precompiled DX12 shaders (cachedhlslshaders/dx12/*) and our replacements, found by content.
+# Built for PoE2 1.0.0.2 with dxc -HV 2016 from the edited sources; see REVERT_INVESTIGATION.md.
+# original blob sha256	replacement sha256 (= file name)	source	note
+1219f9d287a05c94b5a58fee69d0edec80e0d16f336e7d59aa33163fe90bf764	9c35c2d4209d3c13336180dd7b169a09246097c1985a38894ce940dba612238f	shaders/minimap_visibility_pixel.hlsl	RenderVisibility - (1.0.0.2: be003a8a07397f70f09f33eb2583da22)
+be188a30f144ad8eadcd1e63230d90a34e3cdb51542a34591e384b259e167416	d6d5691d6ecfcb4c5e59d3b95d71447aa8bb4b6b371b6031463e1f0776fa20be	shaders/minimap_blending_pixel.hlsl	BlendMinimap - (1.0.0.2: 74820b4303857ebab1ed0f0d413215fb)

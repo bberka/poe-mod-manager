@@ -1,0 +1,21 @@
+Third-party code
+================
+
+third_party/ooz
+---------------
+Open-source Oodle decompressor/compressor (Kraken / Mermaid / Selkie / Hydra (LZNA+Bitknit)
+/ Leviathan), originally by Powzix (kraken.cpp, bitknit.cpp, lzna.cpp — GNU GPL v3) with
+the compressor by Rarten and contributors (compress.cpp, compr_*.cpp, match_hasher.h, ...).
+
+Source: https://github.com/WorkingRobot/ooz (copied via the `poe_bundle` crate packaging,
+https://crates.io/crates/poe_bundle).
+
+License: GNU General Public License v3 (or later). Because this code is GPLv3, the whole
+project is distributed under the GNU General Public License v3.0 or later.
+
+Game data
+---------
+This program does not ship any Grinding Gear Games code or assets. The "minimap reveal"
+replacement shader blobs in assets/poe2/minimapreveal/ are patched derivations of the
+precompiled minimap shaders produced for Path of Exile 2 and are included solely to be
+written into the user's own game installation.

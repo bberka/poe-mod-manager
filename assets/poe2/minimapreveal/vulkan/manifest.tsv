@@ -1,0 +1,5 @@
+# minimapreveal: GGG's precompiled VULKAN shaders (cachedhlslshaders/vulkan/*) and our replacements, found by content.
+# Built for PoE2 1.0.0.2 from the edited sources with DXC 1.8.2407.7: dxc -spirv -fspv-target-env=vulkan1.1 -T <ps|vs|cs>_6_0 -Zpr; see REVERT_INVESTIGATION.md Part H.
+# original blob sha256	replacement sha256 (= file name)	source	note
+ebb6e59f8433f89d617efb96d310840323cbf0c4e69a51b97045022713e8777a	7bbfa38e3667e5c37000b96ca0b54f7fb344c4ebb45f7abfa4b4247f82404bdf	shaders/minimap_visibility_pixel.hlsl	RenderVisibility - (1.0.0.2: a10418eecad89d6de2a6a33e040d0e2e)
+2612b8300b4ecc9b2fd20b88618dfb8c5c61ded62ac431cf5ba3772135fbee37	2a2e698e8973d819489b033d3c3cfcba21641551026bf15d45b0e801a037cfea	shaders/minimap_blending_pixel.hlsl	BlendMinimap - (1.0.0.2: 243320e3b626af09268e7db577d2ce37)
