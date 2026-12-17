@@ -43,7 +43,7 @@ pub enum Action {
 }
 
 pub fn config_path_for_install(game_dir: &Path) -> Result<PathBuf> {
-    config_path(crate::ops::inspect(game_dir)?.version)
+    config_path(crate::ops::version_for_install(game_dir)?)
 }
 
 fn config_path(version: GameVersion) -> Result<PathBuf> {
@@ -175,10 +175,10 @@ fn read_saved(path: &Path) -> Result<Vec<SavedValue>> {
     }
 }
 
-fn ensure_game_closed() -> Result<()> {
+fn ensure_game_closed(version: Option<GameVersion>) -> Result<()> {
     ensure!(
-        !game::game_running(),
-        "close Path of Exile before changing its config"
+        !version.map_or_else(game::game_running, game::version_running),
+        "close the game that uses this config before changing it"
     );
     Ok(())
 }
@@ -216,7 +216,14 @@ pub fn run(path: &Path, action: Action) -> Result<Vec<String>> {
         return Ok(output);
     }
 
-    ensure_game_closed()?;
+    let version = match path.file_name().and_then(|name| name.to_str()) {
+        Some(name) if name.eq_ignore_ascii_case("production_Config.ini") => Some(GameVersion::Poe1),
+        Some(name) if name.eq_ignore_ascii_case("poe2_production_Config.ini") => {
+            Some(GameVersion::Poe2)
+        }
+        _ => None,
+    };
+    ensure_game_closed(version)?;
     let lock_path = sidecar(&config_path, ".poe-mod-manager.lock");
     let _lock = File::options()
         .read(true)
@@ -274,7 +281,7 @@ pub fn run(path: &Path, action: Action) -> Result<Vec<String>> {
     }
 
     if changed > 0 {
-        ensure_game_closed()?;
+        ensure_game_closed(version)?;
         if fs::read(&config_path)? != original.as_bytes() {
             bail!("the game config changed during the operation; try again");
         }

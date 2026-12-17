@@ -53,6 +53,8 @@ pub struct State {
     /// game patch. Independent from the UI checkboxes / zoom slider.
     #[serde(default)]
     pub applied_mods: Vec<String>,
+    #[serde(default)]
+    pub reverted: bool,
 }
 
 fn state_dir() -> PathBuf {
@@ -121,6 +123,13 @@ pub fn detect_version(index: &Index) -> GameVersion {
     } else {
         GameVersion::Poe2
     }
+}
+
+pub fn version_for_install(game_dir: &Path) -> Result<GameVersion> {
+    let bytes = std::fs::read(crate::index::index_path(&bundles_dir(game_dir)))
+        .context("reading _.index.bin")?;
+    let bundle = bundle::read_bundle(&bytes).context("decoding _.index.bin")?;
+    Ok(detect_version(&Index::parse(&bundle.data).context("parsing index")?))
 }
 
 impl Status {
@@ -212,7 +221,7 @@ pub fn inspect(game_dir: &Path) -> Result<Status> {
     Ok(Status {
         game_dir: game_dir.to_path_buf(),
         version,
-        game_running: crate::game::game_running(),
+        game_running: crate::game::install_running(game_dir),
         forcezoom,
         current_zoom,
         monsterhp,
@@ -516,8 +525,8 @@ pub fn apply(
     zoom: f32,
     progress: &dyn Fn(&str, f32),
 ) -> Result<ApplySummary> {
-    if crate::game::game_running() {
-        bail!("Path of Exile is running - close the game first");
+    if crate::game::install_running(game_dir) {
+        bail!("Close the selected game before applying mods");
     }
     progress("Reading index...", 0.0);
     let bdir = bundles_dir(game_dir);
@@ -711,6 +720,7 @@ pub fn apply(
         state.index_len = idx_bytes.len() as u64;
         state.zoom = zoom;
         state.applied_mods = wanted.to_vec();
+        state.reverted = false;
         state.save(game_dir);
         return Ok(ApplySummary {
             changed_files: 0,
@@ -805,6 +815,7 @@ pub fn apply(
     state.index_len = new_index.len() as u64;
     state.zoom = zoom;
     state.applied_mods = wanted.to_vec();
+    state.reverted = false;
     state.save(game_dir);
 
     Ok(ApplySummary {
@@ -827,17 +838,15 @@ pub struct AppliedProfile {
 /// falling back to the user's saved settings when nothing was recorded yet.
 pub fn replay_profile(game_dir: &Path) -> AppliedProfile {
     let state = State::load(game_dir);
-    let settings = Settings::load();
-    if !state.applied_mods.is_empty() {
-        return AppliedProfile {
-            mods: state.applied_mods.clone(),
-            zoom: if state.zoom > 0.0 { state.zoom } else { settings.zoom },
-            source: "last applied state",
-        };
+    if state.zoom > 0.0 {
+        return AppliedProfile { mods: state.applied_mods, zoom: state.zoom, source: "last applied state" };
     }
+    let settings = Settings::load();
+    let profile = version_for_install(game_dir).ok()
+        .and_then(|version| settings.profile(version)).cloned().unwrap_or_default();
     AppliedProfile {
-        mods: settings.wanted.clone(),
-        zoom: settings.zoom,
+        mods: profile.wanted,
+        zoom: profile.zoom,
         source: "settings",
     }
 }
@@ -869,8 +878,8 @@ fn write_index_file(idx_file: &Path, bytes: &[u8]) -> Result<()> {
 
 /// Revert our own edits (leaves anything the old tool changed untouched).
 pub fn revert(game_dir: &Path) -> Result<usize> {
-    if crate::game::game_running() {
-        bail!("The game is running - close it first");
+    if crate::game::install_running(game_dir) {
+        bail!("Close the selected game before reverting mods");
     }
     let bdir = bundles_dir(game_dir);
     let idx_file = crate::index::index_path(&bdir);
@@ -889,6 +898,7 @@ pub fn revert(game_dir: &Path) -> Result<usize> {
     }
     let restored = own_names.len();
     state.saved.clear();
+    state.reverted = true;
     state.save(game_dir);
     for name in own_names {
         let _ = std::fs::remove_file(bdir.join(format!("{name}.bundle.bin")));
@@ -898,17 +908,14 @@ pub fn revert(game_dir: &Path) -> Result<usize> {
 }
 
 /// Settings helper: is auto-apply enabled?
-pub fn auto_should_apply(settings: &Settings, status: &Status) -> bool {
-    if !settings.auto_apply || settings.wanted.is_empty() {
+pub fn auto_should_apply(settings: &Settings, status: &Status, state: &State) -> bool {
+    if !settings.active.auto_apply || state.reverted || status.game_running
+        || state.applied_mods.is_empty() || state.index_sig.is_empty()
+    {
         return false;
     }
-    if status.game_running {
-        return false;
-    }
-    settings
-        .wanted
-        .iter()
-        .any(|id| !matches!(status.state_of(id), ModState::Applied))
+    let index_sig = sha256_file(&crate::index::index_path(&bundles_dir(&status.game_dir)));
+    !index_sig.is_empty() && index_sig != state.index_sig
 }
 
 

@@ -45,6 +45,11 @@ Max Performance
   Apply preset to lower graphics settings and mute game audio, keeping loot
   filter volume. Restore settings undoes the preset while keeping later edits.
 
+Switch games
+  Click Path of Exile or Path of Exile 2 at the top. Each game remembers its
+  own folder, zoom, mods, and auto re-apply setting. Find game and Browse
+  target the selected game. CLI commands accept --game poe1 or --game poe2.
+
 Undo
   Click "Revert my edits" in the window, or run:
     poe-mod-manager.exe --cli revert

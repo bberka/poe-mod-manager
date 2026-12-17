@@ -3430,7 +3430,7 @@ dependencies = [
 
 [[package]]
 name = "poe-mod-manager"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "cc",
@@ -3444,7 +3444,7 @@ dependencies = [
 
 [[package]]
 name = "poe-mod-manager-gpui"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "futures",

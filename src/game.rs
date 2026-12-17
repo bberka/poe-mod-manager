@@ -1,10 +1,12 @@
 //! Locate the PoE1 / PoE2 install (Steam / standalone / Epic) and read its settings.
 
 use anyhow::{bail, Result};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// Which game an install is. Detected from the index contents, not the path.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum GameVersion {
     Poe1,
     Poe2,
@@ -34,10 +36,7 @@ fn is_game_dir(p: &Path) -> bool {
 fn steam_library_roots() -> Vec<PathBuf> {
     let mut roots = Vec::new();
     // Registry: HKCU\Software\Valve\Steam -> SteamPath
-    if let Some(p) = reg_read_string(
-        r"Software\Valve\Steam",
-        "SteamPath",
-    ) {
+    if let Some(p) = reg_read_string(r"Software\Valve\Steam", "SteamPath") {
         roots.push(PathBuf::from(p.replace('/', "\\")));
     }
     // Common default locations
@@ -111,54 +110,122 @@ fn settings_file() -> PathBuf {
     PathBuf::from("poe2-mod-manager.settings.json")
 }
 
-#[derive(serde::Serialize, serde::Deserialize, Default, Clone)]
-pub struct Settings {
-    pub game_dir: Option<String>,
-    /// Whether auto-apply on game update is enabled.
-    #[serde(default = "default_true")]
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+#[serde(default)]
+pub struct GameProfile {
+    pub game_dir: Option<PathBuf>,
     pub auto_apply: bool,
-    /// Check for manager updates on startup and install them when the window closes.
-    #[serde(default = "default_true")]
-    pub auto_update_app: bool,
-    /// Zoom factor.
-    #[serde(default = "default_zoom")]
     pub zoom: f32,
-    /// Which mods the user wants enabled.
-    #[serde(default)]
     pub wanted: Vec<String>,
 }
 
-fn default_true() -> bool {
-    true
+impl Default for GameProfile {
+    fn default() -> Self {
+        Self {
+            game_dir: None,
+            auto_apply: true,
+            zoom: crate::patches::DEFAULT_ZOOM,
+            wanted: crate::patches::ALL
+                .iter()
+                .map(|id| id.to_string())
+                .collect(),
+        }
+    }
 }
-fn default_zoom() -> f32 {
-    crate::patches::DEFAULT_ZOOM
+
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+#[serde(default)]
+pub struct Settings {
+    #[serde(flatten)]
+    pub active: GameProfile,
+    selected_game: Option<GameVersion>,
+    profiles: HashMap<GameVersion, GameProfile>,
+    pub auto_update_app: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            active: GameProfile::default(),
+            selected_game: None,
+            profiles: HashMap::new(),
+            auto_update_app: true,
+        }
+    }
 }
 
 impl Settings {
     pub fn load() -> Self {
-        let p = settings_file();
-        match std::fs::read_to_string(&p) {
-            Ok(t) => serde_json::from_str(&t).unwrap_or_else(|_| {
-                let mut s = Settings::default();
-                s.auto_apply = true;
-                s.auto_update_app = true;
-                s.zoom = crate::patches::DEFAULT_ZOOM;
-                s
-            }),
-            Err(_) => {
-                let mut s = Settings::default();
-                s.auto_apply = true;
-                s.auto_update_app = true;
-                s.zoom = crate::patches::DEFAULT_ZOOM;
-                s.wanted = vec![
-                    crate::patches::ID_FORCEZOOM.to_string(),
-                    crate::patches::ID_MONSTERHP.to_string(),
-                    crate::patches::ID_MINIMAP.to_string(),
-                ];
-                s
+        let mut settings: Self = std::fs::read_to_string(settings_file())
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default();
+        if settings.selected_game.is_none() {
+            let legacy_game = settings
+                .active
+                .game_dir
+                .as_deref()
+                .and_then(|dir| crate::ops::version_for_install(dir).ok());
+            settings.selected_game = Some(legacy_game.unwrap_or_else(|| {
+                if auto_detect_poe2().is_none() && auto_detect_poe1().is_some() {
+                    GameVersion::Poe1
+                } else {
+                    GameVersion::Poe2
+                }
+            }));
+            if legacy_game.is_none() {
+                settings.active.game_dir = None;
             }
         }
+        settings
+    }
+
+    pub fn selected_game(&self) -> GameVersion {
+        self.selected_game.unwrap_or(GameVersion::Poe2)
+    }
+
+    pub fn select_game(&mut self, version: GameVersion) {
+        let previous = self.selected_game();
+        if previous != version {
+            let next = self.profiles.remove(&version).unwrap_or_default();
+            self.profiles
+                .insert(previous, std::mem::replace(&mut self.active, next));
+        }
+        self.selected_game = Some(version);
+    }
+
+    pub fn profile(&self, version: GameVersion) -> Option<&GameProfile> {
+        if self.selected_game() == version {
+            Some(&self.active)
+        } else {
+            self.profiles.get(&version)
+        }
+    }
+
+    pub fn game_dir(&self, version: GameVersion) -> Option<PathBuf> {
+        self.profile(version)
+            .and_then(|profile| profile.game_dir.clone())
+            .filter(|dir| is_game_dir(dir))
+            .or_else(|| auto_detect_for(version))
+    }
+
+    pub fn discover_install(&mut self, version: GameVersion) -> Option<PathBuf> {
+        let dir = self.game_dir(version)?;
+        if self.selected_game() == version {
+            self.active.game_dir = Some(dir.clone());
+        } else {
+            let profile = self.profiles.entry(version).or_insert_with(|| {
+                let state = crate::ops::State::load(&dir);
+                let mut profile = GameProfile::default();
+                if state.zoom > 0.0 {
+                    profile.zoom = state.zoom;
+                    profile.wanted = state.applied_mods;
+                }
+                profile
+            });
+            profile.game_dir = Some(dir.clone());
+        }
+        Some(dir)
     }
 
     pub fn save(&self) {
@@ -180,13 +247,14 @@ pub fn settings_path() -> PathBuf {
 /// then PoE1).
 pub fn find_game_dir() -> Option<PathBuf> {
     let settings = Settings::load();
-    if let Some(s) = &settings.game_dir {
-        let p = PathBuf::from(s);
-        if is_game_dir(&p) {
-            return Some(p);
-        }
+    settings.game_dir(settings.selected_game())
+}
+
+pub fn auto_detect_for(version: GameVersion) -> Option<PathBuf> {
+    match version {
+        GameVersion::Poe1 => auto_detect_poe1(),
+        GameVersion::Poe2 => auto_detect_poe2(),
     }
-    auto_detect()
 }
 
 fn auto_detect_steam_for(appid: &str, fallback_dir: &str) -> Option<PathBuf> {
@@ -273,33 +341,69 @@ pub fn validate_game_dir(p: &Path) -> Result<()> {
 
 /// Is the game process currently running? (Tests may override with POE2MM_ALLOW_RUNNING=1.)
 pub fn game_running() -> bool {
+    any_game_running(|_| true)
+}
+
+pub fn install_running(game_dir: &Path) -> bool {
+    let target = game_dir.canonicalize();
+    any_game_running(|exe| {
+        let running_dir = exe
+            .and_then(Path::parent)
+            .and_then(|dir| dir.canonicalize().ok());
+        match (&target, running_dir) {
+            (Ok(target), Some(running)) => target
+                .to_string_lossy()
+                .eq_ignore_ascii_case(&running.to_string_lossy()),
+            _ => true,
+        }
+    })
+}
+
+pub fn version_running(version: GameVersion) -> bool {
+    any_game_running(|exe| {
+        exe.and_then(Path::parent)
+            .and_then(|dir| crate::ops::version_for_install(dir).ok())
+            .is_none_or(|running| running == version)
+    })
+}
+
+fn any_game_running(mut matches_target: impl FnMut(Option<&Path>) -> bool) -> bool {
     if std::env::var("POE2MM_ALLOW_RUNNING").ok().as_deref() == Some("1") {
         return false;
     }
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
     };
     unsafe {
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if snap == INVALID_HANDLE_VALUE {
-            return false;
+            return true;
         }
         let mut e: PROCESSENTRY32W = std::mem::zeroed();
         e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
         let mut ok = Process32FirstW(snap, &mut e);
         let mut found = false;
         while ok != 0 {
-            let len = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
+            let len = e
+                .szExeFile
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(e.szExeFile.len());
             let name: String = String::from_utf16_lossy(&e.szExeFile[..len]);
             let lower = name.to_ascii_lowercase();
             if matches!(
                 lower.as_str(),
-                "pathofexile.exe" | "pathofexile_x64.exe"
-                    | "pathofexilesteam.exe" | "pathofexile_x64steam.exe"
-                    | "pathofexileegs.exe" | "pathofexile_x64egs.exe"
+                "pathofexile.exe"
+                    | "pathofexile_x64.exe"
+                    | "pathofexilesteam.exe"
+                    | "pathofexile_x64steam.exe"
+                    | "pathofexileegs.exe"
+                    | "pathofexile_x64egs.exe"
                     | "pathofexile_kg.exe"
-            ) {
+            ) && matches_target(process_image(e.th32ProcessID).as_deref())
+            {
                 found = true;
                 break;
             }
@@ -310,10 +414,28 @@ pub fn game_running() -> bool {
     }
 }
 
+fn process_image(pid: u32) -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return None;
+        }
+        let mut path = vec![0u16; 32768];
+        let mut len = path.len() as u32;
+        let found = QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut len);
+        CloseHandle(process);
+        (found != 0).then(|| PathBuf::from(std::ffi::OsString::from_wide(&path[..len as usize])))
+    }
+}
+
 fn reg_read_string(subkey: &str, value: &str) -> Option<String> {
     use windows_sys::Win32::System::Registry::{
-        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
-        REG_SZ,
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ, REG_SZ,
     };
     let w = |s: &str| -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() };
     let sub = w(subkey);
@@ -357,5 +479,36 @@ fn reg_read_string(subkey: &str, value: &str) -> Option<String> {
             .collect();
         let s = String::from_utf16_lossy(&u16s);
         Some(s.trim_end_matches('\0').to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preserves_legacy_preferences_and_keeps_profiles_independent() {
+        let legacy = r#"{"game_dir":"C:/PoE","zoom":2.25,"wanted":[],"auto_apply":false,"auto_update_app":false}"#;
+        let mut settings: Settings = serde_json::from_str(legacy).unwrap();
+        assert!(settings.selected_game.is_none());
+        // Loading assigns legacy preferences to the game detected at the old path.
+        settings.selected_game = Some(GameVersion::Poe1);
+        settings.select_game(GameVersion::Poe2);
+        assert_eq!(settings.active.zoom, crate::patches::DEFAULT_ZOOM);
+        assert_eq!(settings.active.wanted.len(), crate::patches::ALL.len());
+        settings.active.game_dir = Some(PathBuf::from("C:/PoE2"));
+        settings.active.zoom = 1.5;
+
+        let saved = serde_json::to_string(&settings).unwrap();
+        let mut restored: Settings = serde_json::from_str(&saved).unwrap();
+        assert_eq!(restored.selected_game(), GameVersion::Poe2);
+        assert_eq!(restored.active.game_dir, Some(PathBuf::from("C:/PoE2")));
+        assert_eq!(restored.active.zoom, 1.5);
+        restored.select_game(GameVersion::Poe1);
+        assert_eq!(restored.active.game_dir, Some(PathBuf::from("C:/PoE")));
+        assert_eq!(restored.active.zoom, 2.25);
+        assert!(restored.active.wanted.is_empty());
+        assert!(!restored.active.auto_apply);
+        assert!(!restored.auto_update_app);
     }
 }

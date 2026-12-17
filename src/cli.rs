@@ -263,6 +263,7 @@ pub fn run(args: &[String]) -> i32 {
         println!("  --cli list-mods                        print all mod ids");
         println!("  --cli app-version                      print the mod manager version");
         println!("  --cli version                          current Path of Exile 2 version from the patch server");
+        println!("  --game accepts an install path, poe1, or poe2.");
         return 0;
     }
 
@@ -272,7 +273,16 @@ pub fn run(args: &[String]) -> i32 {
             .and_then(|i| args.get(i + 1).cloned())
     };
 
-    let resolve_dir = || flag("--game").map(PathBuf::from).or_else(game::find_game_dir);
+    if args.iter().position(|arg| arg == "--game").is_some_and(|i| {
+        args.get(i + 1).is_none_or(|target| target.starts_with("--"))
+    }) {
+        eprintln!("--game requires an install path, poe1, or poe2.");
+        return 2;
+    }
+    let resolve_dir = || match flag("--game") {
+        Some(target) => resolve_game_arg(&target),
+        None => game::find_game_dir(),
+    };
 
     match cmd {
         "app-version" => {
@@ -397,6 +407,17 @@ pub fn run(args: &[String]) -> i32 {
     }
 }
 
+fn resolve_game_arg(target: &str) -> Option<PathBuf> {
+    use game::GameVersion;
+    let version = match target {
+        "poe1" => GameVersion::Poe1,
+        "poe2" => GameVersion::Poe2,
+        _ => return Some(PathBuf::from(target)),
+    };
+    let dir = game::Settings::load().game_dir(version)?;
+    (ops::version_for_install(&dir).ok()? == version).then_some(dir)
+}
+
 fn run_performance(args: &[String]) -> i32 {
     use performance::Action;
 
@@ -416,7 +437,7 @@ fn run_performance(args: &[String]) -> i32 {
     };
     let path = match &args[1..] {
         [] => config(game::find_game_dir()),
-        [flag, path] if flag == "--game" => config(Some(PathBuf::from(path))),
+        [flag, path] if flag == "--game" => config(resolve_game_arg(path)),
         [flag, path] if flag == "--config" => Ok(PathBuf::from(path)),
         _ => {
             eprintln!("{usage}");

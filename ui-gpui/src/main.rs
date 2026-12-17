@@ -10,9 +10,10 @@ use gpui::{
     div, prelude::*, px, rgb, size,
 };
 use gpui_platform::application;
-use poe_mod_manager::game::{self, Settings};
+use poe_mod_manager::game::{self, GameVersion, Settings};
 use poe_mod_manager::ops::{self, ModState, Status};
 use poe_mod_manager::{patches, performance, updates};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
@@ -34,6 +35,7 @@ const MODS: [&str; 3] = [
     patches::ID_MONSTERHP,
     patches::ID_MINIMAP,
 ];
+const GAMES: [GameVersion; 2] = [GameVersion::Poe1, GameVersion::Poe2];
 
 enum WorkMsg {
     Line(String),
@@ -46,38 +48,38 @@ enum AppUpdate {
     Checking,
     Current,
     Ready(updates::StagedUpdate),
-    Failed,
+    Failed(String),
 }
 
 struct AppState {
     settings: Settings,
-    game_dir: Option<PathBuf>,
     status: Option<Status>,
     status_line: String,
-    log: Vec<SharedString>,
+    logs: HashMap<GameVersion, Vec<SharedString>>,
     busy: bool,
     packaged_app: bool,
     app_update: AppUpdate,
-    last_auto_key: String,
+    last_auto_keys: HashMap<PathBuf, String>,
     tx: Sender<WorkMsg>,
     rx: Receiver<WorkMsg>,
 }
 
 impl AppState {
     fn new() -> Self {
-        let settings = Settings::load();
-        let game_dir = game::find_game_dir();
+        let mut settings = Settings::load();
+        for version in GAMES {
+            settings.discover_install(version);
+        }
         let (tx, rx) = mpsc::channel();
         Self {
             settings,
-            game_dir,
             status: None,
             status_line: String::new(),
-            log: Vec::new(),
+            logs: HashMap::new(),
             busy: false,
             packaged_app: updates::is_packaged_app(),
             app_update: AppUpdate::Idle,
-            last_auto_key: String::new(),
+            last_auto_keys: HashMap::new(),
             tx,
             rx,
         }
@@ -85,54 +87,60 @@ impl AppState {
 
     fn push_log(&mut self, msg: impl Into<String>) {
         let s: String = msg.into();
-        self.log.push(SharedString::from(s));
-        if self.log.len() > 500 {
-            self.log.drain(0..100);
+        let log = self.logs.entry(self.settings.selected_game()).or_default();
+        log.push(SharedString::from(s));
+        if log.len() > 500 {
+            log.drain(0..100);
         }
     }
 
     fn refresh(&mut self) {
-        let Some(dir) = self.game_dir.clone() else {
+        let Some(dir) = self.settings.active.game_dir.clone() else {
             self.status = None;
             self.status_line = "No game folder selected. Use Browse to select your install.".into();
             return;
         };
         match ops::inspect(&dir) {
-            Ok(st) => {
+            Ok(st) if st.version == self.settings.selected_game() => {
                 let running = st.game_running;
                 self.status_line = format!(
-                    "{} | {} | {}",
+                    "{} | {}",
                     st.version.display_name(),
-                    dir.display(),
                     if running {
                         "game is running"
                     } else {
                         "game is closed"
                     }
                 );
-                if self.settings.auto_apply && !running && !self.busy {
+                if self.settings.active.auto_apply && !running && !self.busy {
+                    let state = ops::State::load(&dir);
                     let key = format!(
                         "{:?}|{:?}|{:?}|{:?}",
                         st.forcezoom, st.monsterhp, st.minimapreveal, st.index_mtime
                     );
-                    // What the tool last applied (not the current UI state).
-                    let profile = ops::replay_profile(&dir);
-                    let needs = profile
-                        .mods
-                        .iter()
-                        .any(|id| !matches!(st.state_of(id), ModState::Applied));
-                    if needs && key != self.last_auto_key {
-                        self.last_auto_key = key;
+                    if ops::auto_should_apply(&self.settings, &st, &state)
+                        && self.last_auto_keys.get(&dir) != Some(&key)
+                    {
+                        self.last_auto_keys.insert(dir, key);
                         self.push_log(format!(
                             "Game files changed - re-applying {} mod(s) at zoom {}x...",
-                            profile.mods.len(),
-                            profile.zoom
+                            state.applied_mods.len(),
+                            state.zoom
                         ));
+                        self.status = Some(st);
                         self.spawn_reapply();
                         return;
                     }
                 }
                 self.status = Some(st);
+            }
+            Ok(st) => {
+                self.status = None;
+                self.status_line = format!(
+                    "This folder contains {}. Choose a folder for {}.",
+                    st.version.display_name(),
+                    self.settings.selected_game().display_name()
+                );
             }
             Err(e) => {
                 self.status = None;
@@ -141,11 +149,23 @@ impl AppState {
         }
     }
 
-    fn sync_settings(&mut self) {
-        if let Some(d) = &self.game_dir {
-            self.settings.game_dir = Some(d.display().to_string());
+    fn select_game(&mut self, version: GameVersion) {
+        if !self.busy && version != self.settings.selected_game() {
+            self.settings.select_game(version);
+            self.settings.save();
+            self.refresh();
         }
-        self.settings.save();
+    }
+
+    fn operation_target(&mut self) -> Option<PathBuf> {
+        if self.busy {
+            return None;
+        }
+        if self.status.is_none() {
+            self.push_log("Select a valid game folder first.");
+            return None;
+        }
+        self.settings.active.game_dir.clone()
     }
 
     /// Drain worker messages. Called from the UI loop.
@@ -161,10 +181,7 @@ impl AppState {
                     self.app_update = match result {
                         Ok(Some(update)) => AppUpdate::Ready(update),
                         Ok(None) => AppUpdate::Current,
-                        Err(error) => {
-                            self.push_log(format!("App update failed: {error:#}"));
-                            AppUpdate::Failed
-                        }
+                        Err(error) => AppUpdate::Failed(format!("{error:#}")),
                     };
                 }
             }
@@ -193,8 +210,7 @@ impl AppState {
         match update.launch(restart) {
             Ok(()) => true,
             Err(error) => {
-                self.push_log(format!("App update failed: {error:#}"));
-                self.app_update = AppUpdate::Failed;
+                self.app_update = AppUpdate::Failed(format!("{error:#}"));
                 false
             }
         }
@@ -213,18 +229,14 @@ impl AppState {
     }
 
     fn spawn_apply(&mut self) {
-        if self.busy {
-            return;
-        }
-        let Some(dir) = self.game_dir.clone() else {
-            self.push_log("No game folder selected.");
+        let Some(dir) = self.operation_target() else {
             return;
         };
-        self.sync_settings();
+        self.settings.save();
         self.busy = true;
-        self.last_auto_key.clear();
-        let wanted = self.settings.wanted.clone();
-        let zoom = self.settings.zoom;
+        self.last_auto_keys.remove(&dir);
+        let wanted = self.settings.active.wanted.clone();
+        let zoom = self.settings.active.zoom;
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let t2 = tx.clone();
@@ -257,15 +269,10 @@ impl AppState {
     /// Replays the full recorded profile (mods + zoom) regardless of the
     /// checkboxes / zoom slider. This is what runs after a game patch.
     fn spawn_reapply(&mut self) {
-        if self.busy {
-            return;
-        }
-        let Some(dir) = self.game_dir.clone() else {
-            self.push_log("No game folder selected.");
+        let Some(dir) = self.operation_target() else {
             return;
         };
         self.busy = true;
-        self.last_auto_key.clear();
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let t2 = tx.clone();
@@ -302,14 +309,11 @@ impl AppState {
     }
 
     fn spawn_revert(&mut self) {
-        if self.busy {
-            return;
-        }
-        let Some(dir) = self.game_dir.clone() else {
+        let Some(dir) = self.operation_target() else {
             return;
         };
         self.busy = true;
-        self.last_auto_key.clear();
+        self.last_auto_keys.remove(&dir);
         let tx = self.tx.clone();
         std::thread::spawn(move || match ops::revert(&dir) {
             Ok(n) => {
@@ -322,11 +326,7 @@ impl AppState {
     }
 
     fn spawn_performance(&mut self, action: performance::Action) {
-        if self.busy {
-            return;
-        }
-        let Some(dir) = self.game_dir.clone() else {
-            self.push_log("Select a game folder first.");
+        let Some(dir) = self.operation_target() else {
             return;
         };
         self.busy = true;
@@ -350,21 +350,42 @@ impl AppState {
     }
 
     fn do_autodetect(&mut self) {
-        match game::auto_detect() {
-            Some(p) => {
-                self.push_log(format!("Found game at {}", p.display()));
-                self.game_dir = Some(p);
-                self.sync_settings();
+        if self.busy {
+            return;
+        }
+        let version = self.settings.selected_game();
+        if let Some(path) = game::auto_detect_for(version) {
+            self.set_game_folder(path);
+        } else {
+            self.push_log(format!(
+                "Could not find {}. Use Browse to pick its folder.",
+                version.display_name()
+            ));
+        }
+    }
+
+    fn set_game_folder(&mut self, path: PathBuf) {
+        let version = self.settings.selected_game();
+        match game::validate_game_dir(&path).and_then(|()| ops::version_for_install(&path)) {
+            Ok(found) if found == version => {
+                self.push_log(format!("Game folder: {}", path.display()));
+                self.settings.active.game_dir = Some(path);
+                self.settings.save();
                 self.refresh();
             }
-            None => {
-                self.status_line =
-                    "Could not find Path of Exile. Use Browse to pick the game folder.".into()
-            }
+            Ok(found) => self.push_log(format!(
+                "This folder contains {}. Switch to that game to add it.",
+                found.display_name()
+            )),
+            Err(error) => self.push_log(format!("{error:#}")),
         }
     }
 
     fn do_browse(&mut self, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        let version = self.settings.selected_game();
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -374,18 +395,13 @@ impl AppState {
         cx.spawn(async move |this, cx| {
             let picked = rx.await;
             let _ = this.update(cx, |this: &mut AppState, cx| {
+                if this.busy || this.settings.selected_game() != version {
+                    return;
+                }
                 match picked {
                     Ok(Ok(Some(paths))) => {
                         if let Some(p) = paths.into_iter().next() {
-                            match game::validate_game_dir(&p) {
-                                Ok(()) => {
-                                    this.game_dir = Some(p.clone());
-                                    this.push_log(format!("Game folder: {}", p.display()));
-                                    this.sync_settings();
-                                    this.refresh();
-                                }
-                                Err(e) => this.push_log(format!("{e}")),
-                            }
+                            this.set_game_folder(p);
                         }
                     }
                     Ok(Err(e)) => this.push_log(format!("Folder picker error: {e}")),
@@ -398,16 +414,16 @@ impl AppState {
     }
 
     fn toggle_wanted(&mut self, id: &str) {
-        if let Some(pos) = self.settings.wanted.iter().position(|w| w == id) {
-            self.settings.wanted.remove(pos);
+        if let Some(pos) = self.settings.active.wanted.iter().position(|w| w == id) {
+            self.settings.active.wanted.remove(pos);
         } else {
-            self.settings.wanted.push(id.to_string());
+            self.settings.active.wanted.push(id.to_string());
         }
-        self.sync_settings();
+        self.settings.save();
     }
 
     fn is_wanted(&self, id: &str) -> bool {
-        self.settings.wanted.iter().any(|w| w == id)
+        self.settings.active.wanted.iter().any(|w| w == id)
     }
 }
 
@@ -415,13 +431,21 @@ impl Render for AppState {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let status_line = self.status_line.clone();
         let game_dir = self
+            .settings
+            .active
             .game_dir
             .as_ref()
             .map(|p| p.display().to_string())
             .unwrap_or_else(|| "not set".into());
-        let zoom = self.settings.zoom;
-        let auto_apply = self.settings.auto_apply;
+        let zoom = self.settings.active.zoom;
+        let auto_apply = self.settings.active.auto_apply;
         let busy = self.busy;
+        let selected = self.settings.selected_game();
+        let can_apply = self
+            .status
+            .as_ref()
+            .is_some_and(|status| !status.game_running)
+            && !busy;
 
         let header = div()
             .flex()
@@ -463,7 +487,7 @@ impl Render for AppState {
                     cx,
                     |this, _| {
                         this.settings.auto_update_app = !this.settings.auto_update_app;
-                        this.sync_settings();
+                        this.settings.save();
                         if this.settings.auto_update_app {
                             this.check_for_update();
                         }
@@ -496,7 +520,9 @@ impl Render for AppState {
                         } else {
                             format!("{} is ready", update.tag)
                         }),
-                    AppUpdate::Failed => row.child(check).child("Update failed. See log."),
+                    AppUpdate::Failed(error) => {
+                        row.child(check).child(format!("Update failed: {error}"))
+                    }
                 };
             }
             row.child(button("Releases", "app-releases", cx, |_, cx| {
@@ -504,6 +530,42 @@ impl Render for AppState {
             }))
             .text_xs()
         };
+
+        let games = div()
+            .flex()
+            .gap_2()
+            .children(GAMES.into_iter().map(|version| {
+                let current = selected == version;
+                let installed = self
+                    .settings
+                    .profile(version)
+                    .is_some_and(|profile| profile.game_dir.is_some());
+                div()
+                    .id(version.slug())
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .px_3()
+                    .py_2()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(rgb(if current { ACCENT } else { BORDER }))
+                    .bg(rgb(if current { PANEL_2 } else { PANEL }))
+                    .text_sm()
+                    .when(!busy, |tab| tab.cursor_pointer())
+                    .child(version.display_name())
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(if installed {
+                        "Install selected"
+                    } else {
+                        "No install selected"
+                    }))
+                    .on_click(cx.listener(
+                        move |this: &mut AppState, _: &gpui::ClickEvent, _, cx| {
+                            this.select_game(version);
+                            cx.notify();
+                        },
+                    ))
+            }));
 
         // game folder row
         let game_row = div()
@@ -568,7 +630,7 @@ impl Render for AppState {
                             .justify_center()
                             .cursor_pointer()
                             .text_color(rgb(0xffffff))
-                            .child(if checked { "âœ“" } else { "" })
+                            .child(if checked { "✓" } else { "" })
                             .on_click(cx.listener({
                                 let id = id.to_string();
                                 move |this: &mut AppState, _: &gpui::ClickEvent, _w, cx| {
@@ -603,10 +665,10 @@ impl Render for AppState {
             .items_center()
             .gap_2()
             .child(div().text_sm().text_color(rgb(TEXT)).child("Camera zoom"))
-            .child(round_button("âˆ’", "zoom-down", cx, {
+            .child(round_button("−", "zoom-down", cx, {
                 move |this: &mut AppState, cx: &mut Context<AppState>| {
-                    this.settings.zoom = (this.settings.zoom - 0.05).max(1.0);
-                    this.sync_settings();
+                    this.settings.active.zoom = (this.settings.active.zoom - 0.05).max(1.0);
+                    this.settings.save();
                     cx.notify();
                 }
             }))
@@ -621,8 +683,8 @@ impl Render for AppState {
             )
             .child(round_button("+", "zoom-up", cx, {
                 move |this: &mut AppState, cx: &mut Context<AppState>| {
-                    this.settings.zoom = (this.settings.zoom + 0.05).min(2.5);
-                    this.sync_settings();
+                    this.settings.active.zoom = (this.settings.active.zoom + 0.05).min(2.5);
+                    this.settings.save();
                     cx.notify();
                 }
             }))
@@ -647,7 +709,7 @@ impl Render for AppState {
                             .justify_center()
                             .text_color(rgb(0xffffff))
                             .text_xs()
-                            .child(if auto_apply { "âœ“" } else { "" }),
+                            .child(if auto_apply { "✓" } else { "" }),
                     )
                     .child(
                         div()
@@ -657,8 +719,8 @@ impl Render for AppState {
                     )
                     .on_click(
                         cx.listener(|this: &mut AppState, _: &gpui::ClickEvent, _w, cx| {
-                            this.settings.auto_apply = !this.settings.auto_apply;
-                            this.sync_settings();
+                            this.settings.active.auto_apply = !this.settings.active.auto_apply;
+                            this.settings.save();
                             cx.notify();
                         }),
                     ),
@@ -675,12 +737,12 @@ impl Render for AppState {
                     .px_4()
                     .py_2()
                     .rounded_md()
-                    .bg(rgb(if busy { PANEL_2 } else { ACCENT }))
-                    .text_color(rgb(if busy { MUTED } else { 0xffffff }))
+                    .bg(rgb(if can_apply { ACCENT } else { PANEL_2 }))
+                    .text_color(rgb(if can_apply { 0xffffff } else { MUTED }))
                     .text_sm()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .cursor_pointer()
-                    .child("Apply mods")
+                    .child(format!("Apply to {}", selected.display_name()))
                     .on_click(
                         cx.listener(|this: &mut AppState, _: &gpui::ClickEvent, _w, cx| {
                             this.spawn_apply();
@@ -771,7 +833,9 @@ impl Render for AppState {
 
         // log
         let log_lines = self
-            .log
+            .logs
+            .get(&selected)
+            .map_or(&[][..], Vec::as_slice)
             .iter()
             .rev()
             .take(60)
@@ -805,12 +869,7 @@ impl Render for AppState {
             .text_color(rgb(TEXT))
             .child(header)
             .child(app_updates)
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child("Game folder (Path of Exile or Path of Exile 2)"),
-            )
+            .child(games)
             .child(game_row)
             .child(mods_col)
             .child(

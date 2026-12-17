@@ -4,7 +4,7 @@
 //!   * zoom slider (1.0x .. 2.5x) + auto-apply toggle
 //!   * Apply / Revert / Refresh buttons + status line + log box
 
-use poe_mod_manager::game::{self, Settings};
+use poe_mod_manager::game::{self, GameVersion, Settings};
 use poe_mod_manager::ops::{self, ModState, Status};
 use poe_mod_manager::{patches, performance};
 use std::collections::HashMap;
@@ -30,6 +30,8 @@ const ID_GAME_PATH_EDIT: usize = 101;
 const ID_BROWSE: usize = 102;
 const ID_AUTODETECT: usize = 103;
 const ID_OPEN_GAME_FOLDER: usize = 104;
+const ID_POE1: usize = 105;
+const ID_POE2: usize = 106;
 const ID_ZOOM_SLIDER: usize = 111;
 const ID_ZOOM_VALUE: usize = 112;
 const ID_MOD_BASE: usize = 200;
@@ -148,7 +150,7 @@ impl App {
     fn zoom_value(&self) -> f32 {
         let h = self.h(ID_ZOOM_SLIDER);
         if h.is_null() {
-            return self.settings.zoom;
+            return self.settings.active.zoom;
         }
         let pos = unsafe { SendMessageW(h, TBM_GETPOS, 0, 0) } as i32;
         (pos as f32) / 100.0
@@ -178,6 +180,10 @@ impl App {
 
     fn refresh_status(&mut self, show_errors: bool) {
         let Some(game_dir) = self.game_dir.clone() else {
+            self.status = None;
+            for i in 0..3 {
+                self.set_text(ID_STATUS_BASE + i, "");
+            }
             self.set_status_line("No game folder selected. Use Browse to select your install.");
             return;
         };
@@ -191,7 +197,9 @@ impl App {
                     ""
                 };
                 self.set_status_line(&format!("{} ({}) {running}", st.version.display_name(), idx_summary(&st)));
-                if ops::auto_should_apply(&self.settings, &st) {
+                if st.version == self.settings.selected_game()
+                    && ops::auto_should_apply(&self.settings, &st, &ops::State::load(&game_dir))
+                {
                     let key = format!(
                         "{:?}|{:?}|{:?}|{:?}",
                         st.forcezoom, st.monsterhp, st.minimapreveal, st.index_mtime
@@ -199,7 +207,7 @@ impl App {
                     if key != self.last_auto_key && !self.busy.load(Ordering::SeqCst) {
                         self.last_auto_key = key;
                         self.log("Game files changed â€” auto-applying mods...");
-                        self.do_apply();
+                        self.do_apply(true);
                     }
                 }
             }
@@ -226,38 +234,38 @@ impl App {
     }
 
     fn sync_settings_from_ui(&mut self) {
-        self.settings.zoom = self.zoom_value();
-        self.settings.auto_apply = self.is_checked(ID_AUTO_APPLY);
+        self.settings.active.zoom = self.zoom_value();
+        self.settings.active.auto_apply = self.is_checked(ID_AUTO_APPLY);
         let mut wanted = Vec::new();
         for (i, (id, _)) in mods().iter().enumerate() {
             if self.is_checked(ID_MOD_BASE + i) {
                 wanted.push(id.to_string());
             }
         }
-        self.settings.wanted = wanted;
+        self.settings.active.wanted = wanted;
         if let Some(d) = &self.game_dir {
-            self.settings.game_dir = Some(d.display().to_string());
+            self.settings.active.game_dir = Some(d.clone());
         }
         self.settings.save();
     }
 
     fn load_ui_from_settings(&self) {
         for (i, (id, _)) in mods().iter().enumerate() {
-            let on = self.settings.wanted.iter().any(|w| w == id);
+            let on = self.settings.active.wanted.iter().any(|w| w == id);
             self.set_checked(ID_MOD_BASE + i, on);
         }
-        self.set_checked(ID_AUTO_APPLY, self.settings.auto_apply);
-        self.set_zoom_slider(self.settings.zoom);
-        self.set_text(ID_ZOOM_VALUE, &format!("{:.2}x", self.settings.zoom));
-        if let Some(d) = &self.game_dir {
-            self.set_text(ID_GAME_PATH_EDIT, &d.display().to_string());
-        }
+        self.set_checked(ID_AUTO_APPLY, self.settings.active.auto_apply);
+        self.set_zoom_slider(self.settings.active.zoom);
+        self.set_text(ID_ZOOM_VALUE, &format!("{:.2}x", self.settings.active.zoom));
+        self.set_text(ID_GAME_PATH_EDIT, &self.game_dir.as_ref().map_or(String::new(), |dir| dir.display().to_string()));
+        self.set_text(ID_GAME_LABEL, &format!("{} folder", self.settings.selected_game().display_name()));
+        self.set_text(ID_APPLY, &format!("Apply to {}", self.settings.selected_game().display_name()));
     }
 
     fn set_busy(&self, busy: bool) {
         for id in [
             ID_APPLY, ID_REVERT, ID_REFRESH, ID_BROWSE, ID_AUTODETECT,
-            ID_PERF_PREVIEW, ID_PERF_APPLY, ID_PERF_RESTORE,
+            ID_PERF_PREVIEW, ID_PERF_APPLY, ID_PERF_RESTORE, ID_POE1, ID_POE2, ID_GAME_PATH_EDIT,
         ] {
             let h = self.h(id);
             if !h.is_null() {
@@ -266,7 +274,7 @@ impl App {
         }
     }
 
-    fn do_apply(&mut self) {
+    fn do_apply(&mut self, replay: bool) {
         let Some(game_dir) = self.game_dir.clone() else {
             self.log("No game folder selected.");
             return;
@@ -275,8 +283,8 @@ impl App {
             return;
         }
         self.sync_settings_from_ui();
-        let wanted = self.settings.wanted.clone();
-        let zoom = self.settings.zoom;
+        let wanted = self.settings.active.wanted.clone();
+        let zoom = self.settings.active.zoom;
         let tx = self.tx.clone();
         let busy = self.busy.clone();
         let hwnd_raw = self.hwnd as isize;
@@ -287,7 +295,12 @@ impl App {
             let progress = move |msg: &str, frac: f32| {
                 let _ = tx2.send(format!("__PROGRESS__{frac:.3}|{msg}"));
             };
-            match ops::apply(&game_dir, &wanted, zoom, &progress) {
+            let result = if replay {
+                ops::reapply(&game_dir, &progress).map(|(summary, _)| summary)
+            } else {
+                ops::apply(&game_dir, &wanted, zoom, &progress)
+            };
+            match result {
                 Ok(sum) => {
                     for d in &sum.detail {
                         let _ = tx.send(format!("  {d}"));
@@ -396,32 +409,51 @@ impl App {
             }
             let len = buf.iter().position(|&c| c == 0).unwrap_or(0);
             let path = PathBuf::from(String::from_utf16_lossy(&buf[..len]));
-            match game::validate_game_dir(&path) {
-                Ok(()) => {
-                    self.game_dir = Some(path.clone());
-                    self.set_text(ID_GAME_PATH_EDIT, &path.display().to_string());
-                    self.sync_settings_from_ui();
-                    self.refresh_status(true);
-                }
-                Err(e) => {
-                    let msg = format!("{e}");
-                    self.log(&msg);
-                    self.set_status_line(&msg);
-                }
+            self.set_game_folder(path);
+        }
+    }
+
+    fn select_game(&mut self, version: GameVersion) {
+        if self.busy.load(Ordering::SeqCst) || self.settings.selected_game() == version {
+            return;
+        }
+        self.sync_settings_from_ui();
+        self.game_dir = self.settings.discover_install(version);
+        self.settings.select_game(version);
+        self.last_auto_key.clear();
+        self.set_text(ID_LOG, "");
+        self.load_ui_from_settings();
+        self.settings.save();
+        self.refresh_status(true);
+    }
+
+    fn set_game_folder(&mut self, path: PathBuf) {
+        if self.busy.load(Ordering::SeqCst) || self.game_dir.as_ref() == Some(&path) {
+            return;
+        }
+        match game::validate_game_dir(&path).and_then(|()| ops::version_for_install(&path)) {
+            Ok(version) if version == self.settings.selected_game() => {
+                self.game_dir = Some(path.clone());
+                self.set_text(ID_GAME_PATH_EDIT, &path.display().to_string());
+                self.last_auto_key.clear();
+                self.sync_settings_from_ui();
+                self.refresh_status(true);
+            }
+            Ok(version) => {
+                self.load_ui_from_settings();
+                self.set_status_line(&format!("Switch to {} to select this folder.", version.display_name()));
+            }
+            Err(error) => {
+                self.load_ui_from_settings();
+                self.set_status_line(&format!("{error:#}"));
             }
         }
     }
 
     fn do_autodetect(&mut self) {
-        match game::auto_detect() {
-            Some(p) => {
-                self.game_dir = Some(p.clone());
-                self.set_text(ID_GAME_PATH_EDIT, &p.display().to_string());
-                self.sync_settings_from_ui();
-                self.refresh_status(true);
-                self.log(&format!("Found game at {}", p.display()));
-            }
-            None => self.set_status_line("Could not find either game. Use Browse to select your install."),
+        match game::auto_detect_for(self.settings.selected_game()) {
+            Some(path) => self.set_game_folder(path),
+            None => self.set_status_line("Use Browse to select the install for this game."),
         }
     }
 
@@ -555,7 +587,9 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                 match id {
                     ID_BROWSE => app.do_browse(),
                     ID_AUTODETECT => app.do_autodetect(),
-                    ID_APPLY => app.do_apply(),
+                    ID_APPLY => app.do_apply(false),
+                    ID_POE1 => app.select_game(GameVersion::Poe1),
+                    ID_POE2 => app.select_game(GameVersion::Poe2),
                     ID_REVERT => app.do_revert(),
                     ID_REFRESH => app.refresh_status(true),
                     ID_PERF_PREVIEW => app.do_performance(performance::Action::Preview),
@@ -577,11 +611,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     }
                     ID_GAME_PATH_EDIT if code == EN_KILLFOCUS => {
                         let p = PathBuf::from(app.get_text(ID_GAME_PATH_EDIT));
-                        if game::validate_game_dir(&p).is_ok() {
-                            app.game_dir = Some(p);
-                            app.sync_settings_from_ui();
-                            app.refresh_status(true);
-                        }
+                        app.set_game_folder(p);
                     }
                     ID_MOD_BASE..=ID_AUTO_APPLY if id >= ID_MOD_BASE && id <= ID_MOD_BASE + 8 || id == ID_AUTO_APPLY => {
                         app.sync_settings_from_ui();
@@ -658,6 +688,10 @@ fn layout(app: &mut App) {
         place(ID_SUBTITLE, m, y, cw - 2 * m, app.px(18.0));
         y += app.px(30.0);
 
+        place(ID_POE1, m, y, app.px(116.0), app.px(28.0));
+        place(ID_POE2, m + app.px(124.0), y, app.px(116.0), app.px(28.0));
+        y += app.px(38.0);
+
         // game path row
         place(ID_GAME_LABEL, m, y, app.px(300.0), app.px(16.0));
         y += app.px(20.0);
@@ -725,10 +759,10 @@ fn layout(app: &mut App) {
 
         // action bar
         let bh = app.px(34.0);
-        place(ID_APPLY, m, y, app.px(120.0), bh);
-        place(ID_REVERT, m + app.px(130.0), y, app.px(130.0), bh);
-        place(ID_REFRESH, m + app.px(270.0), y, app.px(90.0), bh);
-        let st_x = m + app.px(372.0);
+        place(ID_APPLY, m, y, app.px(162.0), bh);
+        place(ID_REVERT, m + app.px(172.0), y, app.px(130.0), bh);
+        place(ID_REFRESH, m + app.px(312.0), y, app.px(90.0), bh);
+        let st_x = m + app.px(414.0);
         place(
             ID_STATUS_LINE,
             st_x,
@@ -794,6 +828,8 @@ fn create_controls(app: &mut App) {
             app.font_small,
         );
         mk(app, "STATIC", "Game folder", SS_LEFT, 0, ID_GAME_LABEL, app.font_small);
+        mk(app, "BUTTON", "Path of Exile", WS_TABSTOP | BS_PUSHBUTTON as u32, 0, ID_POE1, app.font);
+        mk(app, "BUTTON", "Path of Exile 2", WS_TABSTOP | BS_PUSHBUTTON as u32, 0, ID_POE2, app.font);
         mk(
             app,
             "EDIT",
@@ -900,8 +936,8 @@ pub fn run() -> i32 {
         let font_small = make_font(dpi as i32, 8.0, false);
         let font_title = make_font(dpi as i32, 15.0, true);
 
-        let settings = Settings::load();
-        let game_dir = game::find_game_dir();
+        let mut settings = Settings::load();
+        let game_dir = settings.discover_install(settings.selected_game());
 
         let bg_brush = CreateSolidBrush(COL_BG);
         let card_brush = CreateSolidBrush(COL_CARD);
@@ -970,13 +1006,6 @@ pub fn run() -> i32 {
         (*app_ptr).hwnd = hwnd;
         create_controls(&mut *app_ptr);
         (*app_ptr).load_ui_from_settings();
-        if (*app_ptr).game_dir.is_none() {
-            if let Some(p) = game::auto_detect() {
-                (*app_ptr).game_dir = Some(p.clone());
-                (*app_ptr).set_text(ID_GAME_PATH_EDIT, &p.display().to_string());
-                (*app_ptr).sync_settings_from_ui();
-            }
-        }
         layout(&mut *app_ptr);
         (*app_ptr).refresh_status(true);
         SetTimer(hwnd, TIMER_MONITOR, 2000, None);

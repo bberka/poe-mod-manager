@@ -12,14 +12,21 @@ It edits the game's own data files under `Bundles2`. No AutoHotkey, no .NET runt
 
 ## Choose a game
 
-Click **Browse...** to select the game you want to mod, or pass its folder with `--game` on the command line. Select the folder containing `Bundles2\_.index.bin`.
+Select **Path of Exile** or **Path of Exile 2** at the top of the window. Each game remembers its own folder, camera zoom, mod selections, and automatic re-apply preference. **Find game** searches for the selected game. **Browse...** accepts that game's folder containing `Bundles2\_.index.bin`.
 
 | Game | Default Steam folder |
 | --- | --- |
 | Path of Exile | `C:\Program Files (x86)\Steam\steamapps\common\Path of Exile` |
 | Path of Exile 2 | `C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2` |
 
-The manager detects the game from the selected folder and tracks applied mods separately for each install.
+The apply button names the target game. Re-apply, Revert, and Max Performance also follow the selected game. Close that game before making changes. You can leave the other game running.
+
+From the command line, pass `--game poe1`, `--game poe2`, or an install folder. With no `--game`, the CLI uses the last selected game.
+
+```powershell
+poe-mod-manager.exe --cli status --game poe1
+poe-mod-manager.exe --cli performance preview --game poe2
+```
 
 ## Install
 
@@ -30,9 +37,9 @@ Works on Windows 10 and 11, 64-bit, on Steam, Epic and standalone installs.
 3. Close the game before applying mods.
 4. Double-click `poe-mod-manager.exe`.
 5. If Windows says "Windows protected your PC", click More info and then Run anyway. The file is not code signed.
-6. Check the game shown in the window. Click Browse... to switch games or select an install manually.
+6. Pick the game at the top of the window. Use Browse... if you need to set its install folder manually.
 7. Tick the mods you want and set the camera zoom.
-8. Click Apply mods and wait for the line that starts with "Applied -".
+8. Click the Apply button for your game and wait for the line that starts with "Applied -".
 9. Start the game.
 
 What is in the zip:
@@ -54,7 +61,7 @@ If you are upgrading from v0.1.0, download the current release using the link ab
 
 A game patch replaces the files the tool changed, and the mods stop working. Any one of these puts them back:
 
-- Open `poe-mod-manager.exe` again. The option "After a game patch, re-apply everything automatically" is on by default. The window restores the mods once it sees the game folder was reset and the game is closed.
+- Open `poe-mod-manager.exe` again and select the patched game. Its automatic re-apply option is on by default. The window restores the last applied mods once it detects a changed game index and the game is closed.
 - Double-click `reapply.cmd`.
 - Press Re-apply all in the window.
 
