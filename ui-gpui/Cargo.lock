@@ -3447,6 +3447,7 @@ name = "poe2-mod-manager-gpui"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "futures",
  "gpui",
  "gpui_platform",
  "poe2-mod-manager",

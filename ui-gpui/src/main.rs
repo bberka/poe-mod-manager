@@ -1,17 +1,21 @@
-//! PoE2 Mod Manager — GPUI front-end, black dark theme.
+//! PoE2 Mod Manager - GPUI front-end, black dark theme.
 //!
 //! Engine: `poe2_mod_manager` library (same crate as the CLI/Win32 binary).
+//! `--cli ...` is handled by the shared command line in the library.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use gpui::{
-    App, Bounds, Context, SharedString, Window, WindowBounds, WindowOptions, div, prelude::*, px,
-    rgb, size,
+    App, Bounds, Context, PathPromptOptions, SharedString, Window, WindowBounds, WindowOptions,
+    div, prelude::*, px, rgb, size,
 };
 use gpui_platform::application;
 use poe2_mod_manager::game::{self, Settings};
 use poe2_mod_manager::ops::{self, ModState, Status};
 use poe2_mod_manager::patches;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::time::Duration;
 
 // ---- theme (black) ----
 const BG: u32 = 0x0a0a0b;
@@ -31,6 +35,11 @@ const MODS: [&str; 3] = [
     patches::ID_MINIMAP,
 ];
 
+enum WorkMsg {
+    Line(String),
+    Done(String),
+}
+
 struct AppState {
     settings: Settings,
     game_dir: Option<PathBuf>,
@@ -38,14 +47,16 @@ struct AppState {
     status_line: String,
     log: Vec<SharedString>,
     busy: bool,
-    last_check: Instant,
     last_auto_key: String,
+    tx: Sender<WorkMsg>,
+    rx: Receiver<WorkMsg>,
 }
 
 impl AppState {
     fn new() -> Self {
         let settings = Settings::load();
         let game_dir = game::find_game_dir();
+        let (tx, rx) = mpsc::channel();
         Self {
             settings,
             game_dir,
@@ -53,8 +64,9 @@ impl AppState {
             status_line: String::new(),
             log: Vec::new(),
             busy: false,
-            last_check: Instant::now(),
             last_auto_key: String::new(),
+            tx,
+            rx,
         }
     }
 
@@ -69,7 +81,7 @@ impl AppState {
     fn refresh(&mut self) {
         let Some(dir) = self.game_dir.clone() else {
             self.status = None;
-            self.status_line = "Path of Exile 2 not found — set the game folder.".into();
+            self.status_line = "Path of Exile 2 not found. Use Browse to pick the game folder.".into();
             return;
         };
         match ops::inspect(&dir) {
@@ -80,7 +92,7 @@ impl AppState {
                     dir.display(),
                     if running { "game is running" } else { "game is closed" }
                 );
-                if self.settings.auto_apply && !running {
+                if self.settings.auto_apply && !running && !self.busy {
                     let key = format!(
                         "{:?}|{:?}|{:?}|{:?}",
                         st.forcezoom, st.monsterhp, st.minimapreveal, st.index_mtime
@@ -91,14 +103,14 @@ impl AppState {
                         .mods
                         .iter()
                         .any(|id| !matches!(st.state_of(id), ModState::Applied));
-                    if needs && key != self.last_auto_key && !self.busy {
+                    if needs && key != self.last_auto_key {
                         self.last_auto_key = key;
                         self.push_log(format!(
-                            "Game files changed — re-applying {} mod(s) at zoom {}x...",
+                            "Game files changed - re-applying {} mod(s) at zoom {}x...",
                             profile.mods.len(),
                             profile.zoom
                         ));
-                        self.do_reapply();
+                        self.spawn_reapply();
                         return;
                     }
                 }
@@ -118,7 +130,20 @@ impl AppState {
         self.settings.save();
     }
 
-    fn do_apply(&mut self) {
+    /// Drain worker messages. Called from the UI loop.
+    fn poll_work(&mut self) {
+        while let Ok(msg) = self.rx.try_recv() {
+            match msg {
+                WorkMsg::Line(l) => self.push_log(l),
+                WorkMsg::Done(l) => {
+                    self.push_log(l);
+                    self.busy = false;
+                }
+            }
+        }
+    }
+
+    fn spawn_apply(&mut self) {
         if self.busy {
             return;
         }
@@ -128,32 +153,41 @@ impl AppState {
         };
         self.sync_settings();
         self.busy = true;
+        self.last_auto_key.clear();
         let wanted = self.settings.wanted.clone();
         let zoom = self.settings.zoom;
-        match ops::apply(&dir, &wanted, zoom, &|msg, _| eprintln!("{msg}")) {
-            Ok(sum) => {
-                for d in &sum.detail {
-                    self.push_log(d.clone());
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let t2 = tx.clone();
+            let progress = move |m: &str, _: f32| {
+                let _ = t2.send(WorkMsg::Line(m.to_string()));
+            };
+            match ops::apply(&dir, &wanted, zoom, &progress) {
+                Ok(sum) => {
+                    for d in &sum.detail {
+                        let _ = tx.send(WorkMsg::Line(d.clone()));
+                    }
+                    for u in &sum.unchanged_mods {
+                        let _ = tx.send(WorkMsg::Line(format!("already applied: {u}")));
+                    }
+                    for f in &sum.failed_mods {
+                        let _ = tx.send(WorkMsg::Line(format!("FAILED: {f}")));
+                    }
+                    let _ = tx.send(WorkMsg::Done(format!(
+                        "Applied - {} file(s) changed",
+                        sum.changed_files
+                    )));
                 }
-                for u in &sum.unchanged_mods {
-                    self.push_log(format!("already applied: {u}"));
+                Err(e) => {
+                    let _ = tx.send(WorkMsg::Done(format!("Error: {e:#}")));
                 }
-                for f in &sum.failed_mods {
-                    self.push_log(format!("FAILED: {f}"));
-                }
-                self.push_log(format!("Applied — {} file(s) changed", sum.changed_files));
-                self.last_auto_key.clear();
             }
-            Err(e) => self.push_log(format!("Error: {e:#}")),
-        }
-        self.busy = false;
-        self.refresh();
+        });
     }
 
-    /// Separate from `do_apply`: replays the full recorded profile (mods + zoom)
-    /// regardless of the checkboxes / zoom slider. This is what runs after a
-    /// game patch.
-    fn do_reapply(&mut self) {
+    /// Replays the full recorded profile (mods + zoom) regardless of the
+    /// checkboxes / zoom slider. This is what runs after a game patch.
+    fn spawn_reapply(&mut self) {
         if self.busy {
             return;
         }
@@ -162,33 +196,43 @@ impl AppState {
             return;
         };
         self.busy = true;
-        match ops::reapply(&dir, &|msg, _| eprintln!("{msg}")) {
-            Ok((sum, profile)) => {
-                self.push_log(format!(
-                    "Re-applied {} mod(s) at zoom {}x (from {})",
-                    profile.mods.len(),
-                    profile.zoom,
-                    profile.source
-                ));
-                for d in &sum.detail {
-                    self.push_log(d.clone());
+        self.last_auto_key.clear();
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let t2 = tx.clone();
+            let progress = move |m: &str, _: f32| {
+                let _ = t2.send(WorkMsg::Line(m.to_string()));
+            };
+            match ops::reapply(&dir, &progress) {
+                Ok((sum, profile)) => {
+                    let _ = tx.send(WorkMsg::Line(format!(
+                        "Re-applying {} mod(s) at zoom {}x (from {})",
+                        profile.mods.len(),
+                        profile.zoom,
+                        profile.source
+                    )));
+                    for d in &sum.detail {
+                        let _ = tx.send(WorkMsg::Line(d.clone()));
+                    }
+                    for u in &sum.unchanged_mods {
+                        let _ = tx.send(WorkMsg::Line(format!("already applied: {u}")));
+                    }
+                    for f in &sum.failed_mods {
+                        let _ = tx.send(WorkMsg::Line(format!("FAILED: {f}")));
+                    }
+                    let _ = tx.send(WorkMsg::Done(format!(
+                        "Re-apply done - {} file(s) changed",
+                        sum.changed_files
+                    )));
                 }
-                for u in &sum.unchanged_mods {
-                    self.push_log(format!("already applied: {u}"));
+                Err(e) => {
+                    let _ = tx.send(WorkMsg::Done(format!("Error: {e:#}")));
                 }
-                for f in &sum.failed_mods {
-                    self.push_log(format!("FAILED: {f}"));
-                }
-                self.push_log(format!("Re-apply done — {} file(s) changed", sum.changed_files));
-                self.last_auto_key.clear();
             }
-            Err(e) => self.push_log(format!("Error: {e:#}")),
-        }
-        self.busy = false;
-        self.refresh();
+        });
     }
 
-    fn do_revert(&mut self) {
+    fn spawn_revert(&mut self) {
         if self.busy {
             return;
         }
@@ -196,15 +240,16 @@ impl AppState {
             return;
         };
         self.busy = true;
-        match ops::revert(&dir) {
+        self.last_auto_key.clear();
+        let tx = self.tx.clone();
+        std::thread::spawn(move || match ops::revert(&dir) {
             Ok(n) => {
-                self.push_log(format!("Reverted — {n} file(s) restored"));
-                self.last_auto_key.clear();
+                let _ = tx.send(WorkMsg::Done(format!("Reverted - {n} file(s) restored")));
             }
-            Err(e) => self.push_log(format!("Error: {e:#}")),
-        }
-        self.busy = false;
-        self.refresh();
+            Err(e) => {
+                let _ = tx.send(WorkMsg::Done(format!("Error: {e:#}")));
+            }
+        });
     }
 
     fn do_autodetect(&mut self) {
@@ -215,8 +260,44 @@ impl AppState {
                 self.sync_settings();
                 self.refresh();
             }
-            None => self.status_line = "Could not auto-detect Path of Exile 2.".into(),
+            None => {
+                self.status_line =
+                    "Could not find Path of Exile 2. Use Browse to pick the game folder.".into()
+            }
         }
+    }
+
+    fn do_browse(&mut self, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn(async move |this, cx| {
+            let picked = rx.await;
+            let _ = this.update(cx, |this: &mut AppState, cx| {
+                match picked {
+                    Ok(Ok(Some(paths))) => {
+                        if let Some(p) = paths.into_iter().next() {
+                            match game::validate_game_dir(&p) {
+                                Ok(()) => {
+                                    this.game_dir = Some(p.clone());
+                                    this.push_log(format!("Game folder: {}", p.display()));
+                                    this.sync_settings();
+                                    this.refresh();
+                                }
+                                Err(e) => this.push_log(format!("{e}")),
+                            }
+                        }
+                    }
+                    Ok(Err(e)) => this.push_log(format!("Folder picker error: {e}")),
+                    _ => {}
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn toggle_wanted(&mut self, id: &str) {
@@ -245,7 +326,6 @@ impl Render for AppState {
         let auto_apply = self.settings.auto_apply;
         let busy = self.busy;
 
-        // header
         let header = div()
             .flex()
             .flex_col()
@@ -261,7 +341,7 @@ impl Render for AppState {
                 div()
                     .text_sm()
                     .text_color(rgb(MUTED))
-                    .child("Camera zoom · enemy HP bars · minimap reveal — edits PoE2's bundle index directly, no external tools or DLLs."),
+                    .child("Camera zoom, enemy health bars and full minimap for Path of Exile 2."),
             );
 
         // game folder row
@@ -283,7 +363,10 @@ impl Render for AppState {
                     .text_sm()
                     .child(game_dir),
             )
-            .child(button("Auto-detect", "autodetect", cx, |this, _cx| {
+            .child(button("Browse...", "browse", cx, |this, cx| {
+                this.do_browse(cx)
+            }))
+            .child(button("Find game", "autodetect", cx, |this, _cx| {
                 this.do_autodetect()
             }));
 
@@ -292,10 +375,10 @@ impl Render for AppState {
         for id in MODS {
             let st = self.status.as_ref().map(|s| s.state_of(id).clone());
             let (label, color): (String, u32) = match st {
-                Some(ModState::Applied) => ("● Applied".into(), GREEN),
-                Some(ModState::NotApplied) => ("○ Not applied".into(), RED),
-                Some(ModState::Unsupported(ref m)) => (format!("! {m}"), AMBER),
-                None => ("—".into(), MUTED),
+                Some(ModState::Applied) => ("Applied".into(), GREEN),
+                Some(ModState::NotApplied) => ("Not applied".into(), RED),
+                Some(ModState::Unsupported(ref m)) => (format!("Unavailable: {m}"), AMBER),
+                None => ("-".into(), MUTED),
             };
             let checked = self.is_wanted(id);
             let name = patches::display_name(id);
@@ -369,15 +452,13 @@ impl Render for AppState {
             .items_center()
             .gap_2()
             .child(div().text_sm().text_color(rgb(TEXT)).child("Camera zoom"))
-            .child(
-                round_button("−", "zoom-down", cx, {
-                    move |this: &mut AppState, cx: &mut Context<AppState>| {
-                        this.settings.zoom = (this.settings.zoom - 0.05).max(1.0);
-                        this.sync_settings();
-                        cx.notify();
-                    }
-                }),
-            )
+            .child(round_button("−", "zoom-down", cx, {
+                move |this: &mut AppState, cx: &mut Context<AppState>| {
+                    this.settings.zoom = (this.settings.zoom - 0.05).max(1.0);
+                    this.sync_settings();
+                    cx.notify();
+                }
+            }))
             .child(
                 div()
                     .w(px(72.))
@@ -387,15 +468,13 @@ impl Render for AppState {
                     .text_color(rgb(ACCENT))
                     .child(format!("{zoom:.2}x")),
             )
-            .child(
-                round_button("+", "zoom-up", cx, {
-                    move |this: &mut AppState, cx: &mut Context<AppState>| {
-                        this.settings.zoom = (this.settings.zoom + 0.05).min(2.5);
-                        this.sync_settings();
-                        cx.notify();
-                    }
-                }),
-            )
+            .child(round_button("+", "zoom-up", cx, {
+                move |this: &mut AppState, cx: &mut Context<AppState>| {
+                    this.settings.zoom = (this.settings.zoom + 0.05).min(2.5);
+                    this.sync_settings();
+                    cx.notify();
+                }
+            }))
             .child(div().flex_1())
             .child(
                 div()
@@ -450,7 +529,7 @@ impl Render for AppState {
                     .cursor_pointer()
                     .child("Apply mods")
                     .on_click(cx.listener(|this: &mut AppState, _: &gpui::ClickEvent, _w, cx| {
-                        this.do_apply();
+                        this.spawn_apply();
                         cx.notify();
                     })),
             )
@@ -469,7 +548,7 @@ impl Render for AppState {
                     .cursor_pointer()
                     .child("Re-apply all")
                     .on_click(cx.listener(|this: &mut AppState, _: &gpui::ClickEvent, _w, cx| {
-                        this.do_reapply();
+                        this.spawn_reapply();
                         cx.notify();
                     })),
             )
@@ -487,7 +566,7 @@ impl Render for AppState {
                     .cursor_pointer()
                     .child("Revert my edits")
                     .on_click(cx.listener(|this: &mut AppState, _: &gpui::ClickEvent, _w, cx| {
-                        this.do_revert();
+                        this.spawn_revert();
                         cx.notify();
                     })),
             )
@@ -619,6 +698,13 @@ fn round_button(
 }
 
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if poe2_mod_manager::cli::wants_cli(&args) {
+        #[cfg(windows)]
+        poe2_mod_manager::cli::attach_parent_console();
+        std::process::exit(poe2_mod_manager::cli::run(&args));
+    }
+
     application().run(|cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(940.), px(880.)), cx);
         cx.on_window_closed(|cx, _| {
@@ -631,6 +717,10 @@ fn main() {
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
+                titlebar: Some(gpui::TitlebarOptions {
+                    title: Some("PoE2 Mod Manager".into()),
+                    ..Default::default()
+                }),
                 ..Default::default()
             },
             |_window, cx| {
@@ -638,14 +728,20 @@ fn main() {
                 cx.new(|cx| {
                     let mut s = state;
                     s.refresh();
-                    // periodic monitor: re-inspect every 2 s
+                    // poll worker messages every 200 ms, re-inspect the game every 2 s
                     cx.spawn(async move |this, cx| {
+                        let mut n = 0u32;
                         loop {
                             cx.background_executor()
-                                .timer(Duration::from_secs(2))
+                                .timer(Duration::from_millis(200))
                                 .await;
+                            n += 1;
                             let _ = this.update(cx, |this: &mut AppState, cx| {
-                                this.refresh();
+                                let was_busy = this.busy;
+                                this.poll_work();
+                                if n % 10 == 0 || (was_busy && !this.busy) {
+                                    this.refresh();
+                                }
                                 cx.notify();
                             });
                         }

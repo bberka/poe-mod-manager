@@ -1,12 +1,12 @@
-//! Native Win32 UI (no framework): one window with:
+﻿//! Native Win32 UI (no framework): one window with:
 //!   * game path row + Browse / Auto-detect / Open folder
 //!   * three mod cards (checkbox + status)
 //!   * zoom slider (1.0x .. 2.5x) + auto-apply toggle
 //!   * Apply / Revert / Refresh buttons + status line + log box
 
-use crate::game::{self, Settings};
-use crate::ops::{self, ModState, Status};
-use crate::patches;
+use poe2_mod_manager::game::{self, Settings};
+use poe2_mod_manager::ops::{self, ModState, Status};
+use poe2_mod_manager::patches;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -174,7 +174,7 @@ impl App {
 
     fn refresh_status(&mut self, show_errors: bool) {
         let Some(game_dir) = self.game_dir.clone() else {
-            self.set_status_line("Path of Exile 2 not found — use Browse to select the folder.");
+            self.set_status_line("Path of Exile 2 not found â€” use Browse to select the folder.");
             return;
         };
         match ops::inspect(&game_dir) {
@@ -182,11 +182,11 @@ impl App {
                 self.status = Some(st.clone());
                 self.update_mod_rows(&st);
                 let running = if st.game_running {
-                    "  ·  game is running — close it before applying"
+                    "  Â·  game is running â€” close it before applying"
                 } else {
                     ""
                 };
-                self.set_status_line(&format!("{} — {}{running}", game_dir.display(), idx_summary(&st)));
+                self.set_status_line(&format!("{} â€” {}{running}", game_dir.display(), idx_summary(&st)));
                 if ops::auto_should_apply(&self.settings, &st) {
                     let key = format!(
                         "{:?}|{:?}|{:?}|{:?}",
@@ -194,7 +194,7 @@ impl App {
                     );
                     if key != self.last_auto_key && !self.busy.load(Ordering::SeqCst) {
                         self.last_auto_key = key;
-                        self.log("Game files changed — auto-applying mods...");
+                        self.log("Game files changed â€” auto-applying mods...");
                         self.do_apply();
                     }
                 }
@@ -211,8 +211,8 @@ impl App {
     fn update_mod_rows(&self, st: &Status) {
         for (i, (id, _)) in mods().iter().enumerate() {
             let (txt, _color) = match st.state_of(id) {
-                ModState::Applied => ("● Applied".to_string(), COL_GREEN),
-                ModState::NotApplied => ("○ Not applied".to_string(), COL_RED),
+                ModState::Applied => ("â— Applied".to_string(), COL_GREEN),
+                ModState::NotApplied => ("â—‹ Not applied".to_string(), COL_RED),
                 ModState::Unsupported(s) => (format!("! {s}"), COL_AMBER),
             };
             self.set_text(ID_STATUS_BASE + i, &txt);
@@ -292,7 +292,7 @@ impl App {
                         let _ = tx.send(format!("  FAILED: {f}"));
                     }
                     let _ = tx.send(format!(
-                        "__DONE__Applied — {} file(s) changed",
+                        "__DONE__Applied â€” {} file(s) changed",
                         sum.changed_files
                     ));
                 }
@@ -322,7 +322,7 @@ impl App {
         std::thread::spawn(move || {
             match ops::revert(&game_dir) {
                 Ok(n) => {
-                    let _ = tx.send(format!("__DONE__Reverted — {n} file(s) restored"));
+                    let _ = tx.send(format!("__DONE__Reverted â€” {n} file(s) restored"));
                 }
                 Err(e) => {
                     let _ = tx.send(format!("__DONE__Error: {e:#}"));
@@ -380,7 +380,7 @@ impl App {
                 self.refresh_status(true);
                 self.log(&format!("Found game at {}", p.display()));
             }
-            None => self.set_status_line("Could not auto-detect Path of Exile 2 — use Browse."),
+            None => self.set_status_line("Could not auto-detect Path of Exile 2 â€” use Browse."),
         }
     }
 
@@ -392,7 +392,7 @@ impl App {
             .game_dir
             .as_ref()
             .and_then(|d| {
-                std::fs::metadata(crate::index::index_path(&game::bundles_dir(d)))
+                std::fs::metadata(poe2_mod_manager::index::index_path(&game::bundles_dir(d)))
                     .ok()
                     .and_then(|m| m.modified().ok())
             });
@@ -440,7 +440,7 @@ fn idx_summary(st: &Status) -> String {
         };
         parts.push(format!("{name}: {s}"));
     }
-    parts.join("  ·  ")
+    parts.join("  Â·  ")
 }
 
 // ---------------------------------------------------------------------------
@@ -736,7 +736,7 @@ fn create_controls(app: &mut App) {
         mk(
             app,
             "STATIC",
-            "Camera zoom · enemy health bars · minimap reveal — edits PoE2's bundle index directly, no external tools or DLLs. Re-applies automatically after game updates.",
+            "Camera zoom Â· enemy health bars Â· minimap reveal â€” edits PoE2's bundle index directly, no external tools or DLLs. Re-applies automatically after game updates.",
             SS_LEFT,
             0,
             ID_SUBTITLE,
@@ -752,7 +752,7 @@ fn create_controls(app: &mut App) {
             ID_GAME_PATH_EDIT,
             app.font,
         );
-        mk(app, "BUTTON", "Browse…", WS_TABSTOP | BS_PUSHBUTTON as u32, 0, ID_BROWSE, app.font);
+        mk(app, "BUTTON", "Browseâ€¦", WS_TABSTOP | BS_PUSHBUTTON as u32, 0, ID_BROWSE, app.font);
         mk(app, "BUTTON", "Auto-detect", WS_TABSTOP | BS_PUSHBUTTON as u32, 0, ID_AUTODETECT, app.font);
         mk(app, "BUTTON", "Open folder", WS_TABSTOP | BS_PUSHBUTTON as u32, 0, ID_OPEN_GAME_FOLDER, app.font);
 
@@ -767,7 +767,7 @@ fn create_controls(app: &mut App) {
                 ID_MOD_BASE + i,
                 app.font,
             );
-            mk(app, "STATIC", "…", SS_LEFT, 0, ID_STATUS_BASE + i, app.font);
+            mk(app, "STATIC", "â€¦", SS_LEFT, 0, ID_STATUS_BASE + i, app.font);
             mk(
                 app,
                 "STATIC",
@@ -951,3 +951,4 @@ unsafe fn make_font(dpi: i32, pt: f64, bold: bool) -> HFONT {
     }
     CreateFontIndirectW(&lf)
 }
+

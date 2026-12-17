@@ -58,14 +58,14 @@ if (-not $SkipPull) {
 }
 
 if (-not $SkipBuild) {
-    Write-Host "`n== cargo build --release" -ForegroundColor Cyan
-    Push-Location -LiteralPath $repo
-    try { cargo build --release --bin poe2-mod-manager } finally { Pop-Location }
+    Write-Host "`n== cargo build --release (GPUI app, also the CLI)" -ForegroundColor Cyan
+    Push-Location -LiteralPath (Join-Path $repo "ui-gpui")
+    try { cargo build --release } finally { Pop-Location }
 }
 
-$exe = Join-Path $repo "target\release\poe2-mod-manager.exe"
-if (-not (Test-Path -LiteralPath $exe)) { $exe = "D:\cargo-target\release\poe2-mod-manager.exe" }
-if (-not (Test-Path -LiteralPath $exe)) { throw "poe2-mod-manager.exe not found (build failed?)" }
+$target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $repo "target" }
+$exe = Join-Path $target "release\poe2-mod-manager-gpui.exe"
+if (-not (Test-Path -LiteralPath $exe)) { throw "poe2-mod-manager-gpui.exe not found (build failed?)" }
 
 # save the game path for next time (literal write; never interprets brackets/spaces)
 if ($GameDir) {

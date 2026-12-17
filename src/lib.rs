@@ -5,6 +5,7 @@
 //! front-end share one implementation.
 
 pub mod bundle;
+pub mod cli;
 pub mod game;
 pub mod hash;
 pub mod index;
