@@ -46,3 +46,7 @@ windows-sys = { version = "0.59", features = [
 
 [build-dependencies]
 cc = "1.13"
+
+[lib]
+name = "poe2_mod_manager"
+path = "src/lib.rs"

@@ -1,0 +1,96 @@
+<#
+.SYNOPSIS
+    Pull, rebuild, and re-apply PoE2 Mod Manager mods after a game update.
+
+.DESCRIPTION
+    Runs from a repo checkout:
+      1. git pull
+      2. cargo build --release (CLI + Win32 binary)
+      3. re-apply the wanted mods to the game folder (from game_path.txt, or -GameDir)
+
+    The game must be closed (the app refuses to patch while it is running).
+    game_path.txt lives in the repo root and is updated when -GameDir is given.
+
+.PARAMETER GameDir
+    Path to the Path of Exile 2 install. Defaults to the path stored in
+    game_path.txt next to this script's parent folder.
+
+.PARAMETER Mods
+    Comma separated mod ids. Default: zoom + minimap reveal.
+
+.PARAMETER Zoom
+    Camera zoom factor (1.0 - 2.5). Default 1.9.
+
+.PARAMETER SkipPull     Do not run git pull.
+.PARAMETER SkipBuild    Do not rebuild.
+.PARAMETER StatusOnly   Only show the current applied status.
+#>
+param(
+    [string]$GameDir = "",
+    [string]$Mods = "forcezoom,minimapreveal",
+    [string]$Zoom = "1.9",
+    [switch]$SkipPull,
+    [switch]$SkipBuild,
+    [switch]$StatusOnly
+)
+
+$ErrorActionPreference = "Stop"
+$repo = Split-Path -Parent $PSScriptRoot
+$pathFile = Join-Path $repo "game_path.txt"
+
+function Read-GamePath {
+    if (-not (Test-Path -LiteralPath $pathFile)) { return $null }
+    # @() is required: a single result would otherwise be a bare string and
+    # $lines[0] would index its first character ("C").
+    $lines = @(Get-Content -LiteralPath $pathFile | ForEach-Object { $_.Trim() } |
+        Where-Object { $_ -and -not $_.StartsWith("#") })
+    if ($lines.Count -gt 0) { return [string]$lines[0] }
+    return $null
+}
+
+if (-not $GameDir) { $GameDir = Read-GamePath }
+
+if (-not $SkipPull) {
+    Write-Host "`n== git pull" -ForegroundColor Cyan
+    Push-Location -LiteralPath $repo
+    try { git pull --ff-only } finally { Pop-Location }
+}
+
+if (-not $SkipBuild) {
+    Write-Host "`n== cargo build --release" -ForegroundColor Cyan
+    Push-Location -LiteralPath $repo
+    try { cargo build --release --bin poe2-mod-manager } finally { Pop-Location }
+}
+
+$exe = Join-Path $repo "target\release\poe2-mod-manager.exe"
+if (-not (Test-Path -LiteralPath $exe)) { $exe = "D:\cargo-target\release\poe2-mod-manager.exe" }
+if (-not (Test-Path -LiteralPath $exe)) { throw "poe2-mod-manager.exe not found (build failed?)" }
+
+# save the game path for next time (literal write; never interprets brackets/spaces)
+if ($GameDir) {
+    $resolved = $GameDir
+    try { $resolved = (Resolve-Path -LiteralPath $GameDir).Path } catch { }
+    $text = "# PoE2 Mod Manager - game install path.`r`n" +
+            "# Written/updated by scripts\update.ps1. One line, absolute path.`r`n" +
+            $resolved + "`r`n"
+    [System.IO.File]::WriteAllText($pathFile, $text, [System.Text.Encoding]::ASCII)
+    Write-Host "game path saved: $pathFile"
+}
+
+$common = @("--game", $GameDir)
+
+if ($StatusOnly) {
+    Write-Host "`n== status" -ForegroundColor Cyan
+    & $exe --cli status @common
+    exit $LASTEXITCODE
+}
+
+Write-Host "`n== apply $Mods  (zoom $Zoom)" -ForegroundColor Cyan
+& $exe --cli apply --mods $Mods --zoom $Zoom @common
+$code = $LASTEXITCODE
+
+Write-Host "`n== status" -ForegroundColor Cyan
+& $exe --cli status @common
+if ($LASTEXITCODE -ne 0) { $code = $LASTEXITCODE }
+
+exit $code

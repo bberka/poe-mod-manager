@@ -1,19 +1,12 @@
-// GUI build: no console window. (CLI is still available via `--cli`.)
+﻿// GUI build: no console window. (CLI is still available via `--cli`.)
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-//! PoE2 Mod Manager — fast native (Rust + Win32) manager for PoE2 bundle mods.
+//! PoE2 Mod Manager â€” fast native (Rust + Win32) manager for PoE2 bundle mods.
 //!
 //! Usage:
 //!   poe2-mod-manager            launch the GUI
 //!   poe2-mod-manager --cli ...  command line (status/apply/revert/version/auto)
 
-mod bundle;
-mod game;
-mod hash;
-mod index;
-mod net;
-mod ooz;
-mod ops;
-mod patches;
+use poe2_mod_manager::{bundle, game, hash, index, net, ops, patches};
 mod ui;
 
 use std::collections::HashMap;
@@ -314,7 +307,7 @@ fn cli(args: &[String]) -> i32 {
     let cmd = rest.get(0).map(|s| s.as_str()).unwrap_or("help");
     let args = &rest; // shadow: args[0] is now the command
     if cmd == "--help" || cmd == "-h" || cmd == "--cli" && args.len() == 2 {
-        println!("poe2-mod-manager — PoE2 bundle mod manager\n");
+        println!("poe2-mod-manager â€” PoE2 bundle mod manager\n");
         println!("GUI:");
         println!("  poe2-mod-manager                       open the window");
         println!("CLI:");
@@ -435,3 +428,4 @@ fn cli(args: &[String]) -> i32 {
         }
     }
 }
+
