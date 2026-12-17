@@ -1,0 +1,6 @@
+# Per-toggle exceptions for the "nullenvironmentfx" toggle ONLY.
+# Same format as global.txt: one metadata path/fragment per line; bare = "contains", * = glob.
+# These ADD to (do not replace) the embedded default + global rules.
+#
+# Example — keep the claymage MTX armour glow lights (reference behaviour):
+# metadata/effects/microtransactions/bodyarmours/claymage/

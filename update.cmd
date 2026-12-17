@@ -1,9 +1,11 @@
 @echo off
-rem Pull, rebuild, re-apply. Usage: update.cmd [mods] [zoom]
+rem Pull, rebuild, re-apply everything after a game patch.
+rem   update.cmd                 -> reapply all (last applied mods + zoom)
+rem   update.cmd zoom,minimap    -> apply only these mods
 setlocal
-set MODS=%~1
-if "%MODS%"=="" set MODS=forcezoom,minimapreveal
-set ZOOM=%~2
-if "%ZOOM%"=="" set ZOOM=1.9
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\update.ps1" -Mods "%MODS%" -Zoom "%ZOOM%"
+if "%~1"=="" (
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\update.ps1"
+) else (
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\update.ps1" -Mods "%~1" -Zoom "%~2"
+)
 exit /b %ERRORLEVEL%

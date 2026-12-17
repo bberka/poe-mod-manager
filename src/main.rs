@@ -14,6 +14,20 @@ use std::path::PathBuf;
 
 /// Verify patch transforms against the pristine files found in the official
 /// CDN index (which differs from the local one only by not having our edits).
+fn print_summary(sum: &ops::ApplySummary) -> i32 {
+    for d in &sum.detail {
+        println!("{d}");
+    }
+    for u in &sum.unchanged_mods {
+        println!("already applied: {u}");
+    }
+    for f in &sum.failed_mods {
+        println!("FAILED: {f}");
+    }
+    println!("{} file(s) changed", sum.changed_files);
+    if sum.failed_mods.is_empty() { 0 } else { 1 }
+}
+
 fn selftest(cdn_index: Option<PathBuf>, live_dir: Option<PathBuf>) -> i32 {
     println!("selftest");
     let cdn = match cdn_index {
@@ -313,6 +327,8 @@ fn cli(args: &[String]) -> i32 {
         println!("CLI:");
         println!("  --cli status [--game DIR]              show applied state of all mods");
         println!("  --cli apply [--game DIR] [--mods a,b] [--zoom 1.9]");
+        println!("                                         (no flags: re-apply the last applied profile)");
+        println!("  --cli reapply [--game DIR]             re-apply everything after a game patch");
         println!("  --cli revert [--game DIR]              undo our edits");
         println!("  --cli version                          query PoE2 patch server for current version");
         return 0;
@@ -369,24 +385,37 @@ fn cli(args: &[String]) -> i32 {
                 eprintln!("Path of Exile 2 not found. Pass --game <dir>.");
                 return 2;
             };
-            let mods: Vec<String> = match flag("--mods") {
+            let explicit_mods = flag("--mods");
+            let explicit_zoom = flag("--zoom").and_then(|s| s.parse::<f32>().ok());
+            let profile = ops::replay_profile(&dir);
+            let mods: Vec<String> = match &explicit_mods {
                 Some(s) => s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
-                None => patches::ALL.iter().map(|s| s.to_string()).collect(),
+                None => profile.mods.clone(),
             };
-            let zoom: f32 = flag("--zoom").and_then(|s| s.parse().ok()).unwrap_or(patches::DEFAULT_ZOOM);
+            let zoom: f32 = explicit_zoom.unwrap_or(profile.zoom);
             match ops::apply(&dir, &mods, zoom, &|m, _| println!("  {m}")) {
-                Ok(sum) => {
-                    for d in &sum.detail {
-                        println!("{d}");
-                    }
-                    for u in &sum.unchanged_mods {
-                        println!("already applied: {u}");
-                    }
-                    for f in &sum.failed_mods {
-                        println!("FAILED: {f}");
-                    }
-                    println!("{} file(s) changed", sum.changed_files);
-                    if sum.failed_mods.is_empty() { 0 } else { 1 }
+                Ok(sum) => print_summary(&sum),
+                Err(e) => {
+                    eprintln!("error: {e:#}");
+                    1
+                }
+            }
+        }
+        "reapply" => {
+            let Some(dir) = resolve_dir() else {
+                eprintln!("Path of Exile 2 not found. Pass --game <dir>.");
+                return 2;
+            };
+            match ops::reapply(&dir, &|m, _| println!("  {m}")) {
+                Ok((sum, profile)) => {
+                    println!(
+                        "Re-applying {} mod(s) at zoom {}x (from {})",
+                        profile.mods.len(),
+                        profile.zoom,
+                        profile.source
+                    );
+                    println!("  mods: {}", profile.mods.join(", "));
+                    print_summary(&sum)
                 }
                 Err(e) => {
                     eprintln!("error: {e:#}");

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Pull, rebuild, and re-apply PoE2 Mod Manager mods after a game update.
 
@@ -27,8 +27,9 @@
 #>
 param(
     [string]$GameDir = "",
-    [string]$Mods = "forcezoom,minimapreveal",
-    [string]$Zoom = "1.9",
+    # empty = re-apply everything that was applied before the game patch
+    [string]$Mods = "",
+    [string]$Zoom = "",
     [switch]$SkipPull,
     [switch]$SkipBuild,
     [switch]$StatusOnly
@@ -81,16 +82,27 @@ $common = @("--game", $GameDir)
 
 if ($StatusOnly) {
     Write-Host "`n== status" -ForegroundColor Cyan
-    & $exe --cli status @common
+    & $exe --cli status @common 2>&1 | ForEach-Object { Write-Host $_ }
     exit $LASTEXITCODE
 }
 
-Write-Host "`n== apply $Mods  (zoom $Zoom)" -ForegroundColor Cyan
-& $exe --cli apply --mods $Mods --zoom $Zoom @common
-$code = $LASTEXITCODE
+if ($Mods) {
+    # explicit mods given: a normal apply
+    $applyArgs = @("--cli", "apply", "--mods", $Mods)
+    if ($Zoom) { $applyArgs += @("--zoom", $Zoom) }
+    Write-Host "`n== apply $Mods (zoom $Zoom)" -ForegroundColor Cyan
+    & $exe @applyArgs @common 2>&1 | ForEach-Object { Write-Host $_ }
+    $code = $LASTEXITCODE
+} else {
+    # no explicit mods: re-apply everything that was applied before the patch
+    Write-Host "`n== reapply (all mods + last zoom)" -ForegroundColor Cyan
+    & $exe --cli reapply @common 2>&1 | ForEach-Object { Write-Host $_ }
+    $code = $LASTEXITCODE
+}
 
 Write-Host "`n== status" -ForegroundColor Cyan
-& $exe --cli status @common
+& $exe --cli status @common 2>&1 | ForEach-Object { Write-Host $_ }
 if ($LASTEXITCODE -ne 0) { $code = $LASTEXITCODE }
 
 exit $code
+

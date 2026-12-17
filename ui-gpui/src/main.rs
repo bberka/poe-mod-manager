@@ -85,15 +85,20 @@ impl AppState {
                         "{:?}|{:?}|{:?}|{:?}",
                         st.forcezoom, st.monsterhp, st.minimapreveal, st.index_mtime
                     );
-                    let needs = self
-                        .settings
-                        .wanted
+                    // What the tool last applied (not the current UI state).
+                    let profile = ops::replay_profile(&dir);
+                    let needs = profile
+                        .mods
                         .iter()
                         .any(|id| !matches!(st.state_of(id), ModState::Applied));
                     if needs && key != self.last_auto_key && !self.busy {
                         self.last_auto_key = key;
-                        self.push_log("Game files changed — auto-applying mods...");
-                        self.do_apply();
+                        self.push_log(format!(
+                            "Game files changed — re-applying {} mod(s) at zoom {}x...",
+                            profile.mods.len(),
+                            profile.zoom
+                        ));
+                        self.do_reapply();
                         return;
                     }
                 }
@@ -137,6 +142,44 @@ impl AppState {
                     self.push_log(format!("FAILED: {f}"));
                 }
                 self.push_log(format!("Applied — {} file(s) changed", sum.changed_files));
+                self.last_auto_key.clear();
+            }
+            Err(e) => self.push_log(format!("Error: {e:#}")),
+        }
+        self.busy = false;
+        self.refresh();
+    }
+
+    /// Separate from `do_apply`: replays the full recorded profile (mods + zoom)
+    /// regardless of the checkboxes / zoom slider. This is what runs after a
+    /// game patch.
+    fn do_reapply(&mut self) {
+        if self.busy {
+            return;
+        }
+        let Some(dir) = self.game_dir.clone() else {
+            self.push_log("No game folder selected.");
+            return;
+        };
+        self.busy = true;
+        match ops::reapply(&dir, &|msg, _| eprintln!("{msg}")) {
+            Ok((sum, profile)) => {
+                self.push_log(format!(
+                    "Re-applied {} mod(s) at zoom {}x (from {})",
+                    profile.mods.len(),
+                    profile.zoom,
+                    profile.source
+                ));
+                for d in &sum.detail {
+                    self.push_log(d.clone());
+                }
+                for u in &sum.unchanged_mods {
+                    self.push_log(format!("already applied: {u}"));
+                }
+                for f in &sum.failed_mods {
+                    self.push_log(format!("FAILED: {f}"));
+                }
+                self.push_log(format!("Re-apply done — {} file(s) changed", sum.changed_files));
                 self.last_auto_key.clear();
             }
             Err(e) => self.push_log(format!("Error: {e:#}")),
@@ -380,7 +423,7 @@ impl Render for AppState {
                         div()
                             .text_sm()
                             .text_color(rgb(TEXT))
-                            .child("Re-apply automatically after the game updates"),
+                            .child("After a game patch, re-apply everything automatically"),
                     )
                     .on_click(cx.listener(|this: &mut AppState, _: &gpui::ClickEvent, _w, cx| {
                         this.settings.auto_apply = !this.settings.auto_apply;
@@ -408,6 +451,25 @@ impl Render for AppState {
                     .child("Apply mods")
                     .on_click(cx.listener(|this: &mut AppState, _: &gpui::ClickEvent, _w, cx| {
                         this.do_apply();
+                        cx.notify();
+                    })),
+            )
+            .child(
+                div()
+                    .id("btn-reapply")
+                    .px_4()
+                    .py_2()
+                    .rounded_md()
+                    .bg(rgb(PANEL_2))
+                    .border_1()
+                    .border_color(rgb(ACCENT))
+                    .text_color(rgb(TEXT))
+                    .text_sm()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .cursor_pointer()
+                    .child("Re-apply all")
+                    .on_click(cx.listener(|this: &mut AppState, _: &gpui::ClickEvent, _w, cx| {
+                        this.do_reapply();
                         cx.notify();
                     })),
             )

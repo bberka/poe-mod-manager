@@ -1,0 +1,147 @@
+# nullaoparticles.txt - the "Except" keep-list for particle/trail removal.
+# SHARED by nullaoparticles (.ao ParticleEffects/TrailsEffects, matched on path+body),
+# nullparticles (.pet assets, matched on path) and nullwakeparticles (.trl assets, matched on path).
+# One path-fragment per line; matched case-insensitively as a SUBSTRING. '#' = comment.
+# A block/asset whose path (or, for .ao, body) contains any of these is KEPT (not nulled).
+#
+# This is the INTERNAL list (baked in, set in stone). The on-disk copy is a seeded template:
+# add your OWN keep fragments here and they are ADDED on top (additive). You cannot remove the
+# built-ins from here (rebuild to change those).
+
+# --- bosses / league mechanics ---
+boss
+/atlasofworldsbosses/chimera/
+/smoke_blind_chimera/
+/league_betrayal/totem/
+/league_betrayal/bosscatarina/
+/catarina
+/league_legion/rewardsystem/
+/atlasexiles/orion
+/maven
+storm_call_atziri
+synthesis/bosses/
+legion/endgame
+/league_ultimatum/mechanics/
+/league_ultimatum/trialmaster_boss/
+expedition/boss/
+leagueexpedition/reaperboss
+leagueexpedition/apparitionboss
+monsters/3.15monsters/pirateboss/
+league_expedition/crater_tiles
+league_expedition/dynamic_marker
+league_expedition/mechanics
+eyrie
+atlasexiles/basilisk
+affliction_boss_final
+affliction_phys_boss
+robot_automaton
+league_hellscape/boss
+league_hellscape/elite
+league_hellscape/mechanics
+chests/leaguehellscape
+tangle
+cleansingfire
+kitava
+rewardicons
+monsters_effects/league_archnemesis
+rare_explode
+signaling
+sentinel
+sanctum
+crucible
+environment/wisp
+azmeri/resources/wisp
+azmeri/resources/charges/wisp
+doodads/lights/lightsource_wisp
+azmeri/campfire
+azmeri/monster_fx/volatile_dead
+/tendrilsentinel
+twigmonster/poison_pod
+azmeri/fae
+azmeri/azmeriwoods/objects/clickableobject
+escher/ao/enigma_portal
+town_portals/azmeri
+guiding_light
+
+# --- player spells / readable abilities ---
+/electrical_surge/
+/surge/lightning/
+/sparks/
+dark_ritual
+particles/soulrend
+spells/soulrend
+frostfury
+conduit_sigil
+/arc_
+freezing_pulse
+/ball_lightning/
+particles/contagion
+particles/lacerate
+particles/cyclone
+particles/fireball
+frozen_sphere
+spells/soulfeast
+soul_link
+tornado_spell
+disintegrate
+particles/distortion
+flask_throw
+upheaval
+focus_fire
+lightning_orb
+blood_tendrils
+lightning_slash
+particles/lightning_strike
+
+# --- curses (without Hexblast) ---
+spell/curse
+curse_aura
+curse_orbs
+particles/curses
+particles/monster_effects/aura/curse
+
+# --- misc ---
+/conditions/
+surge_v02
+/crab_buff
+league_faridun/varashta/fx/portal
+sekhemaportal
+
+# --- poe2 ---
+spells/events/royale
+volatile
+death
+drudgeminer
+funguszombie/fx/emerge
+funguszombietreehollow/fx
+living_crystal
+marakethzombie
+spiker
+vaalgoliath
+blood_orb/explode
+summon_storms
+environment/shrine
+physicalessence
+map/tower
+collect_loot
+hokoraremonsterfinisher
+rare_unique_kill
+willowisp
+/wisp/
+ritualwisp
+environment/endgame_world_map
+castaway
+ultimate_spells/laser
+spells/monsters_effects/atlasofworldsbosses/atziri
+monsters/atziri
+urchingcollector
+urchincollector
+shade_walker
+palewalker/soulexplode
+palewalker/ao/ice_explode
+palewalker/pet/ice_explode
+palewalker/ao/water_armour
+
+# NOTE: the "keep all combat VFX" blanket fragments (effects/spells/, effects/microtransactions/,
+# particles/monster_effects/) now live in Presets.cs CombatVfxKeeps and are applied ONLY by the
+# Light + Medium presets (so High still strips them). TODO: revisit particles/ for a finer keep pass.

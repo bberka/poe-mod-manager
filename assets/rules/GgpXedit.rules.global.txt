@@ -1,0 +1,192 @@
+# GLOBAL exceptions — applied to EVERY toggle.
+# One metadata path (or fragment) per line. A matching file is NEVER edited by any toggle.
+#
+#   bare text  = "contains" match  (e.g. the line below would protect ALL microtransactions)
+#   * or ?     = glob (anchored, for precision)
+#   #          = comment
+#
+# Examples (commented out — enable what you want):
+# /microtransactions/
+# metadata/effects/microtransactions/bodyarmours/
+# *_login*.ao _
+
+# ACTIVE RULE (not an example) — the "claymage" MTX helmet set: claymage + redclaymage.
+# The reference build keeps these item models, so no toggle may strip them. A bare fragment is
+# a "contains" match, so this one word covers both names.
+# See also rules/nullitemmodels.txt ("!claymage") and GGPK_RESEARCH.txt.
+claymage
+
+# Atlas / world-map view UI — keep readable so map-node indicators survive the strip.
+# Covers tower pin states (available/active/complete), league hub pins, reveal pings, and the
+# delirium "apply-with-currency" placement marker (egm_deliriumfogplacement). These are atlas
+# navigation UI, not in-map combat clutter, and the atlas screen isn't FPS-critical -> never null.
+# (Without this, nullparticles/nullaoparticles stub the .pet/.ao and the indicators vanish.)
+metadata/effects/environment/endgame_world_map/
+metadata/terrain/worldmaps/maps/doodads/pins/
+
+# Critical interaction / navigation / loot affordances — keep visible (same rationale as atlas UI):
+# checkpoints (in-zone fast-travel; *_blue = the active one), loot-drop beams (don't miss valuable
+# drops), quest/objective FX, shrine activation, flask wells, and map-device activation FX.
+metadata/miscellaneousobjects/checkpoints/
+metadata/terrain/doodads/checkpoints/
+metadata/effects/misc/rareitem_drop/
+metadata/effects/misc/currencygoldcoin/
+metadata/effects/misc/essence_coin_drop/
+metadata/effects/misc/leaguestone_drop/
+metadata/effects/misc/prophecy_coin_drop/
+metadata/effects/quest/
+metadata/shrines/
+metadata/effects/environment/endgame/shrines/
+metadata/terrain/wells/
+metadata/mapdevices/
+
+# League interaction objects (Expedition) — explosives, detonation chain, encounter objects and
+# placed remnants you must see to run the mechanic. Monsters (metadata/monsters/...) stay nulled.
+metadata/terrain/doodads/leagues/expedition
+metadata/effects/environment/league_expedition_new/
+metadata/effects/misc/objects/expedition2
+
+# League interaction objects (Breach) — the clickable breach hand, reward chests, and the chayula
+# fruit/door interactables. Breach monsters (metadata/monsters/breach/...) stay nulled.
+metadata/effects/environment/breach/
+metadata/chests/breach/
+metadata/miscellaneousobjects/breach/
+metadata/particles/enviro_effects/chests/breach_hand
+metadata/effects/environment/chests/breachchests
+
+# League interaction objects (Ultimatum) — the altar (continue vs. take reward) and the round
+# tracker; the whole decision UI. Trialmaster boss already kept via nullaoparticles.txt.
+metadata/terrain/doodads/hideouts/ultimatumaltar
+metadata/terrain/doodads/hideouts/ultimatumtracker
+
+# League interaction objects (Sanctum) — room platforms, lights and HAZARD fx (dodge-the-trap
+# mechanic), plus the sanctum stash. Sanctum monsters stay nulled.
+metadata/terrain/jungle/sanctum/
+metadata/chests/sanctum/
+
+# League interaction objects (Delve) — mine / darkness boundary / flares, the darkness debuff
+# aura (you take damage in the dark), and fossil/azurite reward chests. Delve monsters stay nulled.
+metadata/terrain/doodads/leagues/delve
+metadata/chests/delvechests/
+metadata/chests/leaguedelve/
+metadata/effects/auras/league_delve/
+metadata/particles/enviro_effects/chests/league_delve
+
+# ======================= LEAGUE MECHANICS YOU MUST SEE =======================
+# Everything below is gameplay feedback, not ambience. If a toggle stubs these the
+# mechanic still runs, but it becomes invisible — so you cannot play or dodge it.
+
+# Expedition — the placement / detonation marker showing the blast radius.
+metadata/effects/spells/monsters_effects/league_expedition/dynamic_marker
+
+# Atlas boss encounters (Conqueror / Elder / Maven line) — keep their attack tells.
+metadata/effects/spells/monsters_effects/atlasofworldsbosses
+
+# Affliction (Azmeri) — the guiding light you follow, the wisp doodads, and the
+# "affecting area" ring that marks which monsters a wisp has empowered.
+metadata/effects/spells/monsters_effects/league_azmeri/guiding_light
+metadata/effects/spells/monsters_effects/league_azmeri/monster_fx
+metadata/effects/spells/monsters_effects/league_azmeri/resources/affecting_area
+metadata/effects/spells/monsters_effects/league_azmeri/resources/feature_room_dust
+metadata/effects/spells/monsters_effects/league_azmeri/resources/guiding_light
+metadata/effects/spells/monsters_effects/league_azmeri/resources/wisp_doodads
+metadata/monsters/leagueazmeri/guidinglight
+
+# Legion — the reward monoliths / chests and the endgame reward burst.
+metadata/effects/spells/monsters_effects/league_legion/rewardsystem
+metadata/particles/monster_effects/league_legion/rewardsystem
+metadata/particles/monster_effects/league_legion/endgame
+
+# Blight — reward chests and the reward-system FX.
+metadata/chests/blightchests
+metadata/effects/spells/monsters_effects/league_blight/rewardsystem
+
+# Archnemesis — modifier auras that tell you what a rare monster actually does.
+metadata/effects/spells/monsters_effects/league_archnemesis
+
+# Ritual — the altar runes and their radius.
+metadata/effects/spells/monsters_effects/league_ritual/cold_ritual
+metadata/effects/spells/monsters_effects/league_ritual/ritual_rune
+
+# Ultimatum — the arena boundary. Step outside it and you die, so it must stay visible.
+metadata/effects/spells/monsters_effects/league_ultimatum/mechanics/fx/arena_limit.pet
+
+# ===================== TERRAIN, NAVIGATION AND TOWN =========================
+# League terrain, waypoints, hideout objects and the town / guild stash. These are
+# navigation and interaction props, never combat clutter.
+metadata/terrain/leagues
+metadata/terrain/doodads/waypoints
+metadata/terrain/doodads/mtx
+metadata/terrain/missions/hideouts/objects
+metadata/terrain/doodads/encampment/chest_v01_01.ao
+metadata/terrain/doodads/encampment/guildstash_v01_01.ao
+
+# Sanctum — room environment plus the hazard FX you have to dodge.
+metadata/effects/environment/league_sanctum
+metadata/effects/spells/monsters_effects/league_sanctum
+
+# Scourge (Hellscape) — the mechanic FX.
+metadata/effects/spells/monsters_effects/league_hellscape/mechanics
+
+# MTX kept by reference: the ri_fire "transcendence" effect set.
+# The folder line covers every file inside it (contains match).
+metadata/effects/microtransactions/spells/ri_fire/transcendence
+
+# Delve — general mechanic particles.
+metadata/particles/monster_effects/league_delve/general
+
+# ========================== BOSS TELEGRAPHS =================================
+# Attack tells and ground warnings for Atlas Exiles / map bosses. Null these and the
+# fights become unreadable — you cannot see what is about to hit you.
+
+# Adjudicator (Atlas Exile) — effects + particles.
+metadata/effects/spells/monsters_effects/atlasexiles/adjudicator
+metadata/particles/monster_effects/atlasexiles/adjudicator
+
+# Chimera — the blinding smoke IS the mechanic. "evil" is the shared dark ground FX.
+metadata/effects/spells/ground_effects/chimera_smoke
+metadata/effects/spells/ground_effects/evil
+metadata/effects/spells/ground_effects_v2/smoke_blind_chimera
+
+# Area environment kept for readability (act4 weather, act3 blood temple).
+metadata/effects/weather_attachments/act4
+metadata/particles/enviro_effects/act3/blood_temple
+
+# Chimera again — the particle half of the same smoke / telegraph.
+metadata/particles/ground_effects_v2/smoke_blind_chimera
+metadata/particles/monster_effects/atlasofworldsbosses/chimera
+
+# Orion (Atlas Exile) — effects + particles.
+metadata/effects/spells/monsters_effects/atlasexiles/orion
+metadata/particles/monster_effects/atlasexiles/orion
+
+# ========================= LEGACY LEAGUE EFFECTS ============================
+# Older league FX (Eclipse, Tempest, Prophecy) — kept so those encounters stay readable.
+metadata/effects/environment/eclipse_league
+metadata/effects/environment/tempest_league
+metadata/effects/spells/monsters_effects/prophecy_league
+
+# ====================== DAMAGING GROUND — MUST DODGE ========================
+# Caustic and desecrated ground across all effect generations (v1 / v2 / v3). Losing
+# these means standing in damage you cannot see.
+metadata/effects/spells/ground_effects/caustic
+metadata/effects/spells/ground_effects_v2/caustic_arrow_ground
+metadata/effects/spells/ground_effects_v2/desecrated
+metadata/effects/spells/ground_effects_v3/caustic
+
+# ================================ PORTALS ===================================
+# Town / map portals and the stabilised breach portal — pure navigation.
+metadata/effects/spells/monsters_effects/breach/stabilised_breach_portal
+metadata/effects/spells/portal
+
+# ========================= LEAGUE BOSS ENCOUNTERS ===========================
+# Keep the fight readable — boss models plus their effect / particle sets: Betrayal
+# (Immortal Syndicate), Heist bosses, the Unholy Trio, Sanctum and Expedition bosses.
+metadata/effects/spells/monsters_effects/league_betrayal
+metadata/particles/monster_effects/league_betrayal
+metadata/effects/spells/monsters_effects/league_heist/bosses
+metadata/particles/monster_effects/league_heist/bosses
+metadata/monsters/unholytrio
+metadata/monsters/leaguesanctum/boss
+metadata/effects/spells/monsters_effects/league_expedition/boss
+metadata/monsters/leagueexpedition/apparitionboss

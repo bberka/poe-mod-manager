@@ -1,0 +1,86 @@
+// nullitemmodels.txt - built-in recipe for the 'nullitemmodels' toggle (EMBEDDED, set in stone).
+// Empties the SkinMesh block of item .ao files (removes the dropped/equipped model).
+// Your own keeps/removes go in rules\nullitemmodelsx.txt (added on top; same syntax).
+// Syntax: '//' = comment;
+//   '+pattern' = FORCE-REMOVE (empty SkinMesh even if a KEEP matches)
+//   '!pattern' = KEEP        (leave model)
+//   'pattern'  = REMOVE      (empty SkinMesh)
+// All matching is case-insensitive substring against the lowercase bundle path.
+// Precedence: FORCE-REMOVE > KEEP > REMOVE.
+
+//names:
+//Note: PoE can use the same models for loot and equip items.
+
+//======================================== KEEP:
+
+//exclude common MTX:
+!microtransaction
+!/mtx/
+!/wings/
+!dex.
+!dexint.
+!int.
+!str.
+!strdex.
+!strdexint.
+!strint.
+
+//exclude 2021 MTX core packs:
+!/core
+
+//exclude some interesting models (?):
+!/orion
+
+//keep equipped uniques visible:
+!uniq
+!held.
+
+//keep claymage MTX helmet set (claymage + redclaymage) - reference keeps these:
+!claymage
+
+//3.23 challenge set:
+!night_lotus
+!nightlotus
+
+//poe-2 legs fix:
+!boots
+
+//======================================== REMOVE:
+
+//remove most items:
+metadata/items/armours
+metadata/items/weapons
+metadata/items/amulets
+metadata/items/belts
+metadata/items/flasks
+metadata/items/quivers
+metadata/items/rings
+
+//remove scrolls:
+metadata/items/currency/currencyscroll
+
+//keep currency to click mass orbs loot faster.
+
+//======================================== FORCE-REMOVE:
+// Curated items the reference removes that the broad attribute/unique KEEPS above would
+// otherwise spare (no clean pattern distinguishes them). These override KEEP to hit the
+// reference's exact 910. Edit/extend after future-version diffs.
++metadata/items/armours/bodyarmours/armoursfour/chieftaincuirass/chieftaincuirassdex.ao
++metadata/items/armours/bodyarmours/armoursfour/smugglercoat/smugglercoatint.ao
++metadata/items/armours/bodyarmours/armoursfour/uniques/bramblejack/bramblejackdrop.ao
++metadata/items/armours/bodyarmours/atlantisdeepwater/atlantisdeepwaterbodydex.ao
++metadata/items/armours/gloves/marionettesrevenge/alt/marionettesrevengeporcelainglovesdex.ao
++metadata/items/armours/gloves/marionettesrevenge/alt/marionettesrevengeporcelainglovesint.ao
++metadata/items/armours/gloves/marionettesrevenge/alt/marionettesrevengeporcelainglovesstr.ao
++metadata/items/armours/gloves/marionettesrevenge/alt/marionettesrevengeporcelainglovesstrdex.ao
++metadata/items/armours/gloves/marionettesrevenge/alt/marionettesrevengeporcelainglovesstrint.ao
++metadata/items/armours/gloves/marionettesrevenge/marionettesrevengemetalglovesdex.ao
++metadata/items/armours/helmets/armoursfour/lavishcrown/lavishcrownstr.ao
++metadata/items/armours/helmets/armoursfour/lavishcrown/lavishcrownstrint.ao
++metadata/items/armours/helmets/armoursfour/vipercap/vipercapstr.ao
++metadata/items/armours/helmets/armoursfour/wickertiara/wickertiarastr.ao
++metadata/items/armours/helmets/eyriearmour/hood/eyriearmourhoodstr.ao
++metadata/items/armours/helmets/honourguardarmour/honourguardarmourhelmetdex.ao
++metadata/items/armours/helmets/honourguardarmour/honourguardarmourhelmetint.ao
++metadata/items/armours/helmets/wasteland/wastelandhelmetstrint.ao
++metadata/items/armours/helmets/witchdoctor/witchdoctorhelmetstrint.ao

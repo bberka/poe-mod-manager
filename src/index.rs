@@ -278,7 +278,79 @@ impl Index {
         }
         Ok(out)
     }
+
+    /// Resolve every file path in the index (same algorithm as LibBundle3's
+    /// `Index.ParsePaths`): walk every directory record and match the resulting
+    /// name against the file hash table.
+    pub fn all_paths(&self) -> Result<Vec<String>> {
+        let tree = self.dir_tree_bytes()?;
+        let data = &tree[..];
+        let mut out: Vec<String> = Vec::new();
+        let mut seen: std::collections::HashSet<u64> = std::collections::HashSet::new();
+        for d in &self.dirs {
+            if d.offset < 0 || d.size < 0 || (d.offset as usize) + (d.size as usize) > data.len() {
+                continue;
+            }
+            let start = d.offset as usize;
+            let end = start + d.size as usize;
+            let mut list: Vec<Vec<u8>> = Vec::new();
+            let mut flag = false;
+            let mut p = start;
+            while p + 4 <= end {
+                let raw = i32::from_le_bytes(data[p..p + 4].try_into().unwrap());
+                p += 4;
+                if raw == 0 {
+                    flag = !flag;
+                    if flag {
+                        list.clear();
+                    }
+                    continue;
+                }
+                let idx = (raw - 1) as usize;
+                let nul = data[p..end]
+                    .iter()
+                    .position(|&b| b == 0)
+                    .map(|x| p + x)
+                    .unwrap_or(end);
+                let name = &data[p..nul];
+                p = (nul + 1).min(end);
+                let full: Option<Vec<u8>> = if idx < list.len() {
+                    let mut f = list[idx].clone();
+                    f.extend_from_slice(name);
+                    Some(f)
+                } else if name.is_empty() {
+                    None
+                } else {
+                    None
+                };
+                if let Some(f) = full {
+                    if flag {
+                        list.push(f);
+                    } else {
+                        let h = hash::name_hash(&lower_ascii(&f));
+                        if self.files.contains_key(&h) && seen.insert(h) {
+                            out.push(String::from_utf8_lossy(&f).into_owned());
+                        }
+                    }
+                } else if flag {
+                    list.push(name.to_vec());
+                } else {
+                    let h = hash::name_hash(&lower_ascii(name));
+                    if self.files.contains_key(&h) && seen.insert(h) {
+                        out.push(String::from_utf8_lossy(name).into_owned());
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
 }
+
+fn lower_ascii(b: &[u8]) -> Vec<u8> {
+    b.iter().map(|c| c.to_ascii_lowercase()).collect()
+}
+
+/// Cached random access to the on-disk bundle files.
 
 /// Cached random access to the on-disk bundle files.
 pub struct GameBundles {

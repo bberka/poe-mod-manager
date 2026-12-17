@@ -1,0 +1,46 @@
+// silentmonsters.txt - built-in recipe for the 'silentmonsters' toggle (EMBEDDED, set in stone).
+// Empties the SoundEvents block of monster / creature / monster-effect .ao files
+// (silences monster + pet + monster-spell sounds; leaves player gameplay, chests, items,
+// npcs and ambient .env audio alone).
+// Your own scope/keeps/removes go in rules\silentmonstersx.txt (added on top; same syntax).
+// Syntax: '//' = comment;
+//   '@pattern' = SCOPE        (only act on paths containing one of these; empty = no gate)
+//   '+pattern' = FORCE-REMOVE (empty even if a KEEP matches)
+//   '!pattern' = KEEP        (leave the sounds)
+//   'pattern'  = REMOVE      (empty SoundEvents)
+// All matching is case-insensitive substring against the lowercase bundle path.
+// Precedence: SCOPE gate, then FORCE-REMOVE > KEEP > REMOVE.
+
+//======================================== REMOVE (include):
+
+// monster actors:
+metadata/monsters/
+
+// monster skill/spell effect sounds:
+metadata/effects/spells/monsters_effects/
+
+// pet / minion sounds:
+metadata/pet/
+
+// character NON-combat display scenes only (login screen / mirage / nowind / demon-form wings):
+loginscene
+nowind
+mirage
+demonformwings
+
+//======================================== KEEP (bosses + active-endgame audio):
+// "Broad minus bosses": silence trash monster noise but keep boss / pinnacle / active-league
+// encounter audio so fights stay readable. These are the monster-effect folders the reference
+// kept entirely (removed=0), anchored to monsters_effects/ so they don't collide with the
+// (separately-curated) monsters/ actor tree. Edit freely to taste.
+!monsters_effects/atlasofworldsbosses
+!monsters_effects/league_incursion
+!monsters_effects/league_ultimatum
+!monsters_effects/league_abyss
+!monsters_effects/league_sanctum
+!monsters_effects/league_affliction
+!monsters_effects/league_delirium
+!monsters_effects/league_ritual
+!monsters_effects/league_azmeri
+!monsters_effects/league_chayula
+!monsters_effects/breach

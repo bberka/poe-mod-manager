@@ -1,0 +1,1 @@
+# nullsound exceptions - none by default (reference empties audio everywhere).

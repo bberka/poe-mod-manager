@@ -12,3 +12,5 @@ pub mod net;
 pub mod ooz;
 pub mod ops;
 pub mod patches;
+pub mod ao_text;
+pub mod patches_extra;

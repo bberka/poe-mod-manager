@@ -1,0 +1,54 @@
+// nullmtx.txt - built-in recipe for the 'nullmtx' toggle (EMBEDDED, set in stone).
+// Empties the ParticleEffects and TrailsEffects blocks of microtransaction .ao files
+// (kills MTX particle/trail visuals) while leaving gameplay-relevant effects intact.
+// Your own scope/keeps/removes go in rules\nullmtxx.txt (added on top; same syntax).
+// Syntax: '//' = comment;
+//   '@pattern' = SCOPE        (only act on paths containing one of these)
+//   '+pattern' = FORCE-REMOVE (empty even if a KEEP matches)
+//   '!pattern' = KEEP        (leave the effects)
+//   'pattern'  = REMOVE      (empty ParticleEffects/TrailsEffects)
+// All matching is case-insensitive substring against the lowercase bundle path.
+// Precedence: SCOPE gate, then FORCE-REMOVE > KEEP > REMOVE.
+
+//.ao names:
+// some filters are not visible here. internal and not exposed
+
+//======================================== SCOPE:
+// The "internal/not exposed" filter: only ever act inside the MTX-relevant trees. Without
+// this, the broad REMOVE substrings (/mtx/, attachment) leak into terrain doodads, map
+// devices, monsters, pets and weather_attachments - which the reference never touches.
+@metadata/items/
+@metadata/effects/microtransactions/
+
+//======================================== KEEP:
+
+//exclude some interesting models and spells, just in case they're important:
+!/orion
+!spell
+!portal
+
+//fixes:
+!cospri
+!innsburyedgeheld
+!sunrise_shield
+!arcanewand
+
+!items/armours/bodyarmours
+!stashchest
+
+//poe2:
+!hokoraremonsterfinisher
+!rare_unique_kill
+
+//======================================== REMOVE:
+
+//remove generic MTX:
+microtransaction
+/mtx/
+
+//remove misc MTX models:
+/wings/
+/capes/
+attachment
+
+//we can't remove "held.aoc" MTX because GGG named some random equipped items as "xxx_held.aoc" too.

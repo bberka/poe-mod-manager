@@ -1,0 +1,22 @@
+# nulleffectpackages keep-list: .epk whose PATH contains any of these is NOT blanked.
+# (file-level contains-match; '#' = comment). Gameplay must-see effect packages.
+# INTERNAL list (baked in, set in stone). The on-disk copy is a seeded template — add your own
+# keep fragments and they are ADDED to the built-ins (additive).
+boss
+aura
+curse
+reflect
+lieutenant
+metadata/chests
+monsters/champions
+/maven
+quick
+signaling
+expedition
+monsters_effects/league_archnemesis
+leaguesentinel
+sanctum
+crucible
+raise_specter_02/monster.epk
+mirage_archer/epk/mirage_archer.epk
+environment/shrine

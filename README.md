@@ -10,11 +10,16 @@ Replaces the old GgpXedit/Assistance setup with a single ~2 MB executable that g
 | **Always show enemy HP bars** | Every monster shows its health bar (inserts `base_maximum_life = 1` / `base_maximum_energy_shield = 1` into `metadata/monsters/monster.ot`). |
 | **Reveal minimap** | Reveals the entire minimap by swapping the precompiled minimap shaders (DX12 + Vulkan). |
 
-## Auto-apply after game updates
+## Re-apply after game updates
 
-PoE2 patches replace `Bundles2/_.index.bin`, which wipes custom edits. This tool keeps the mods enabled in `%APPDATA%\poe2-mod-manager\settings.json`, watches the index file while the window is open, detects when the game has reverted the mods, and re-applies them automatically the moment the game isn't running.
+PoE2 patches replace `Bundles2/_.index.bin`, which wipes custom edits.
 
-For the UI to re-apply while it's open, just leave it running. It checks the file's timestamp every 2 seconds and the applied state every 10 seconds.
+**Re-apply is separate from the zoom slider and the checkboxes.** Every successful apply records the full profile — which mods were applied and at what zoom — in `%APPDATA%\poe2-mod-manager\states\<hash>.json` (`applied_mods` + `zoom`). "Re-apply" replays exactly that recorded profile, so tweaking the zoom slider or unticking a box in the UI does not change what comes back after a patch.
+
+- **`poe2-mod-manager --cli reapply`** — re-applies everything that was applied before (mods + zoom).
+- **`scripts\update.ps1` / `update.cmd`** — `git pull` → build → `reapply` → status. No arguments = re-apply all; pass `-Mods` to apply a specific set instead.
+- **GUI "Re-apply all"** button and the automatic watcher both use the recorded profile, not the current UI state.
+- The watcher: while the window is open it checks the index timestamp every 2 seconds and the applied state; when a game update reverted the recorded mods and the game is not running, it re-applies the profile automatically. (It falls back to `settings.json` when nothing has been recorded yet.)
 
 ## How it works
 
@@ -28,7 +33,7 @@ For the UI to re-apply while it's open, just leave it running. It checks the fil
 1. Download `poe2-mod-manager.exe` from the [latest release](https://github.com/bberka/poe2-mod-manager/releases) or build from source.
 2. Run it. The game folder is auto-detected from Steam (or use **Browse…**).
 3. Tick the mods you want, pick a zoom, press **Apply mods**. Close the game first if it's running.
-4. Leave *"Re-apply automatically after the game updates"* checked to survive patches.
+4. Leave the *"After a game patch, re-apply everything automatically"* toggle checked to survive patches. To bring everything back manually, press **Re-apply all** (or run `update.cmd`).
 
 ## Command line
 
@@ -36,6 +41,8 @@ For the UI to re-apply while it's open, just leave it running. It checks the fil
 poe2-mod-manager                       # open the window
 poe2-mod-manager --cli status  [--game DIR]
 poe2-mod-manager --cli apply   [--game DIR] [--mods forcezoom,monsterhpbar,minimapreveal] [--zoom 1.9]
+                                         # apply with no flags = re-apply the last applied profile
+poe2-mod-manager --cli reapply [--game DIR]  # re-apply everything after a game patch
 poe2-mod-manager --cli revert  [--game DIR]
 poe2-mod-manager --cli version         # query the PoE2 patch server for the current version
 ```

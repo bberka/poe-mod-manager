@@ -1,4 +1,4 @@
-//! Apply / detect / revert engine.
+﻿//! Apply / detect / revert engine.
 //!
 //! Strategy (same idea as the original tool, but simpler):
 //!  * Modified files are collected into one extra bundle `Bundles2/poe2mm/0.bundle.bin`
@@ -13,6 +13,7 @@ use crate::game::{bundles_dir, Settings};
 use crate::hash;
 use crate::index::{GameBundles, Index};
 use crate::patches;
+use crate::patches_extra;
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -48,6 +49,10 @@ pub struct State {
     /// index file len/mtime we wrote (quick stale check)
     #[serde(default)]
     pub index_len: u64,
+    /// Mod ids that were last applied — the profile `reapply` replays after a
+    /// game patch. Independent from the UI checkboxes / zoom slider.
+    #[serde(default)]
+    pub applied_mods: Vec<String>,
 }
 
 fn state_dir() -> PathBuf {
@@ -113,7 +118,7 @@ impl Status {
     }
 }
 
-fn decode_utf16(b: &[u8]) -> String {
+pub fn decode_utf16(b: &[u8]) -> String {
     let mut units = Vec::with_capacity(b.len() / 2);
     for c in b.chunks_exact(2) {
         units.push(u16::from_le_bytes([c[0], c[1]]));
@@ -391,7 +396,7 @@ fn restore_our_edits(index: &mut Index, state: &State) -> Result<(Vec<String>, b
         .skip(first_own)
         .all(|b| b.name.starts_with(OUR_BUNDLE_PREFIX));
     if !trailing_ok {
-        bail!("edit bundles are not at the end of the index — cannot restore safely");
+        bail!("edit bundles are not at the end of the index â€” cannot restore safely");
     }
     let names: Vec<String> = own
         .iter()
@@ -447,7 +452,7 @@ pub fn apply(
     progress: &dyn Fn(&str, f32),
 ) -> Result<ApplySummary> {
     if crate::game::game_running() {
-        bail!("Path of Exile 2 is running — close the game first");
+        bail!("Path of Exile 2 is running â€” close the game first");
     }
     progress("Reading index...", 0.0);
     let bdir = bundles_dir(game_dir);
@@ -613,11 +618,65 @@ pub fn apply(
         ));
     }
 
+    // ---- extra GgpXedit patches (Null*/Silent*/Mute*/Remove*/...) ----
+    let extra_wanted: Vec<patches_extra::PatchDef> = patches_extra::all_extra()
+        .into_iter()
+        .filter(|p| want(p.id))
+        .collect();
+    if !extra_wanted.is_empty() {
+        progress("Applying extra patches...", 0.35);
+        let all_paths = index.all_paths().unwrap_or_default();
+        for def in &extra_wanted {
+            let mut n_files = 0usize;
+            let mut n_edits = 0usize;
+            let mut ctx: Option<patches_extra::Ctx> = None;
+            for path in &all_paths {
+                if !(def.handles)(path) {
+                    continue;
+                }
+                let Some(rec) = index.get(path) else { continue };
+                let bytes = bundles.read(&index, &rec)?;
+                if let Some(raw_fn) = def.raw {
+                    let c = ctx.get_or_insert_with(|| patches_extra::Ctx::new(def.id));
+                    if let Some(new_bytes) = raw_fn(c, path, &bytes) {
+                        edits.push((path.clone(), new_bytes));
+                        n_edits += 1;
+                    }
+                    continue;
+                }
+                let text = if def.utf8 {
+                    String::from_utf8_lossy(&bytes).into_owned()
+                } else {
+                    decode_utf16(&bytes)
+                };
+                let c = ctx.get_or_insert_with(|| patches_extra::Ctx::new(def.id));
+                if let Some(new_text) = (def.transform)(c, path, &text) {
+                    let new_bytes = if def.utf8 {
+                        new_text.into_bytes()
+                    } else {
+                        encode_utf16(&new_text)
+                    };
+                    if new_bytes != bytes {
+                        edits.push((path.clone(), new_bytes));
+                        n_edits += 1;
+                    }
+                }
+                n_files += 1;
+            }
+            let _ = n_files;
+            if n_edits == 0 {
+                unchanged.push(def.id.to_string());
+            }
+            detail.push(format!("{}: {n_edits} file(s) updated", def.name));
+        }
+    }
+
     // ---- step 2: write back ----
     if edits.is_empty() && !base_changed {
         state.index_sig = sha256_file(&idx_file);
         state.index_len = idx_bytes.len() as u64;
         state.zoom = zoom;
+        state.applied_mods = wanted.to_vec();
         state.save(game_dir);
         return Ok(ApplySummary {
             changed_files: 0,
@@ -711,6 +770,7 @@ pub fn apply(
     state.index_sig = hash::sha256_hex(&new_index);
     state.index_len = new_index.len() as u64;
     state.zoom = zoom;
+    state.applied_mods = wanted.to_vec();
     state.save(game_dir);
 
     Ok(ApplySummary {
@@ -719,6 +779,46 @@ pub fn apply(
         unchanged_mods: unchanged,
         failed_mods: failed,
     })
+}
+
+/// Everything the last apply put into the game, replayable after a patch.
+#[derive(Clone, Debug)]
+pub struct AppliedProfile {
+    pub mods: Vec<String>,
+    pub zoom: f32,
+    pub source: &'static str,
+}
+
+/// Resolve the profile to replay: what the tool last applied (state file),
+/// falling back to the user's saved settings when nothing was recorded yet.
+pub fn replay_profile(game_dir: &Path) -> AppliedProfile {
+    let state = State::load(game_dir);
+    let settings = Settings::load();
+    if !state.applied_mods.is_empty() {
+        return AppliedProfile {
+            mods: state.applied_mods.clone(),
+            zoom: if state.zoom > 0.0 { state.zoom } else { settings.zoom },
+            source: "last applied state",
+        };
+    }
+    AppliedProfile {
+        mods: settings.wanted.clone(),
+        zoom: settings.zoom,
+        source: "settings",
+    }
+}
+
+/// Re-apply the full applied profile after a game patch. This is intentionally
+/// independent from the UI checkboxes and the zoom slider: it replays exactly
+/// what was applied before (mods + zoom) so a patch never silently drops mods
+/// the user did not touch.
+pub fn reapply(game_dir: &Path, progress: &dyn Fn(&str, f32)) -> Result<(ApplySummary, AppliedProfile)> {
+    let profile = replay_profile(game_dir);
+    if profile.mods.is_empty() {
+        bail!("nothing to re-apply: no mods have been applied yet");
+    }
+    let sum = apply(game_dir, &profile.mods, profile.zoom, progress)?;
+    Ok((sum, profile))
 }
 
 /// Write the new index next to the old one and swap it in (rename with a
@@ -736,7 +836,7 @@ fn write_index_file(idx_file: &Path, bytes: &[u8]) -> Result<()> {
 /// Revert our own edits (leaves anything the old tool changed untouched).
 pub fn revert(game_dir: &Path) -> Result<usize> {
     if crate::game::game_running() {
-        bail!("Path of Exile 2 is running — close the game first");
+        bail!("Path of Exile 2 is running â€” close the game first");
     }
     let bdir = bundles_dir(game_dir);
     let idx_file = crate::index::index_path(&bdir);
@@ -776,3 +876,5 @@ pub fn auto_should_apply(settings: &Settings, status: &Status) -> bool {
         .iter()
         .any(|id| !matches!(status.state_of(id), ModState::Applied))
 }
+
+

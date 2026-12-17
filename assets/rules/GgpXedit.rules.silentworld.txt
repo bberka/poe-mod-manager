@@ -1,0 +1,37 @@
+// silentworld.txt - built-in recipe for the 'silentworld' toggle (EMBEDDED, set in stone).
+// BROAD: empties the SoundEvents block of (almost) every .ao - silences monsters, pets,
+// chests, items, npcs, character SFX and most effects - while KEEPING the world soundscape
+// and interaction feedback audible.
+// Your own scope/keeps/removes go in rules\silentworldx.txt (added on top; same syntax).
+// Syntax: '//' = comment;
+//   '@pattern' = SCOPE        (only act on paths containing one of these; empty = no gate)
+//   '+pattern' = FORCE-REMOVE (empty even if a KEEP matches)
+//   '!pattern' = KEEP        (leave the sounds)
+//   'pattern'  = REMOVE      (empty SoundEvents)
+// All matching is case-insensitive substring against the lowercase bundle path.
+// Precedence: SCOPE gate, then FORCE-REMOVE > KEEP > REMOVE.
+
+//======================================== REMOVE (include EVERYTHING):
+// every bundle path starts with "metadata/", so this matches all .ao; the KEEPs below carve
+// out what stays audible.
+metadata/
+
+//======================================== KEEP (left audible on purpose):
+
+// world / environment ambience + things you interact with (whole trees - reference keeps 100%):
+!metadata/terrain/
+!metadata/mapdevices/
+!metadata/shrines/
+!metadata/critters/
+!metadata/miscellaneousobjects/
+!metadata/particles/
+!metadata/doodads/
+
+// portals:
+!metadata/effects/spells/portal
+
+// boss / pinnacle / key-encounter monster effects the reference keeps entirely (silenced=0):
+!monsters_effects/atlasofworldsbosses
+!monsters_effects/league_sanctum
+!monsters_effects/league_archnemesis
+!monsters_effects/prophecy_league
