@@ -1,6 +1,6 @@
 [package]
-name = "poe2-mod-manager"
-version = "0.1.0"
+name = "poe-mod-manager"
+version = "0.2.0"
 edition = "2021"
 description = "Native mod manager for Path of Exile and Path of Exile 2: force camera zoom, always show enemy HP bars, reveal the minimap. Re-applies automatically after game updates."
 license = "GPL-3.0-or-later"
@@ -8,7 +8,7 @@ repository = "https://github.com/bberka/poe-mod-manager"
 build = "build.rs"
 
 [[bin]]
-name = "poe2-mod-manager"
+name = "poe-mod-manager-win32"
 path = "src/main.rs"
 
 [profile.release]
@@ -50,5 +50,5 @@ windows-sys = { version = "0.59", features = [
 cc = "1.13"
 
 [lib]
-name = "poe2_mod_manager"
+name = "poe_mod_manager"
 path = "src/lib.rs"

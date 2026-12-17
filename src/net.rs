@@ -73,16 +73,16 @@ fn find_subslice(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
 }
 
-/// HTTPS GET with redirects via WinHTTP. Calls `progress(got, total_or_zero)`.
-pub fn http_get(url: &str, mut progress: impl FnMut(u64, u64)) -> Result<Vec<u8>> {
-    use windows_sys::Win32::Foundation::CloseHandle;
+/// HTTPS GET with a bounded response size and HTTPS-only redirects.
+pub fn http_get(url: &str, limit: usize) -> Result<Vec<u8>> {
     use windows_sys::Win32::Networking::WinHttp::*;
 
     let (https, host, port, path) = split_url(url)?;
+    if !https { bail!("HTTPS is required"); }
     let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() };
     let host_w = wide(&host);
     let path_w = wide(&path);
-    let agent_w = wide("poe2-mod-manager/0.1");
+    let agent_w = wide(concat!("poe-mod-manager/", env!("CARGO_PKG_VERSION")));
     let verb_w = wide("GET");
     unsafe {
         let session = WinHttpOpen(
@@ -102,10 +102,6 @@ pub fn http_get(url: &str, mut progress: impl FnMut(u64, u64)) -> Result<Vec<u8>
             WinHttpCloseHandle(session);
             bail!("WinHttpConnect failed");
         }
-        let mut flags: u32 = 0;
-        if https {
-            flags |= WINHTTP_FLAG_SECURE;
-        }
         let req = WinHttpOpenRequest(
             conn,
             verb_w.as_ptr(),
@@ -113,7 +109,7 @@ pub fn http_get(url: &str, mut progress: impl FnMut(u64, u64)) -> Result<Vec<u8>
             std::ptr::null(),
             std::ptr::null(),
             std::ptr::null(),
-            flags,
+            WINHTTP_FLAG_SECURE,
         );
         if req.is_null() {
             WinHttpCloseHandle(conn);
@@ -145,27 +141,30 @@ pub fn http_get(url: &str, mut progress: impl FnMut(u64, u64)) -> Result<Vec<u8>
                     &mut tlen,
                     std::ptr::null_mut(),
                 );
-                let mut out: Vec<u8> = Vec::with_capacity(total as usize);
+                let mut out: Vec<u8> = Vec::with_capacity((total as usize).min(limit));
                 let mut buf = vec![0u8; 256 * 1024];
-                let mut done = true;
-                loop {
+                let mut download = if total as usize > limit {
+                    Err(anyhow!("response exceeds the download limit"))
+                } else {
+                    Ok(())
+                };
+                while download.is_ok() {
                     let mut got: u32 = 0;
                     let r = WinHttpReadData(req, buf.as_mut_ptr() as *mut _, buf.len() as u32, &mut got);
                     if r == 0 {
-                        done = false;
+                        download = Err(anyhow!("WinHttpReadData failed"));
                         break;
                     }
                     if got == 0 {
                         break;
                     }
+                    if got as usize > limit - out.len() {
+                        download = Err(anyhow!("response exceeds the download limit"));
+                        break;
+                    }
                     out.extend_from_slice(&buf[..got as usize]);
-                    progress(out.len() as u64, total as u64);
                 }
-                if done {
-                    result = Ok(out);
-                } else {
-                    result = Err(anyhow!("WinHttpReadData failed"));
-                }
+                result = download.map(|()| out);
             } else if q != 0 {
                 result = Err(anyhow!("HTTP status {status} for {url}"));
             } else {
@@ -175,7 +174,6 @@ pub fn http_get(url: &str, mut progress: impl FnMut(u64, u64)) -> Result<Vec<u8>
         WinHttpCloseHandle(req);
         WinHttpCloseHandle(conn);
         WinHttpCloseHandle(session);
-        let _ = CloseHandle;
         result
     }
 }

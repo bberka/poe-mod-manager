@@ -3429,8 +3429,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "poe2-mod-manager"
-version = "0.1.0"
+name = "poe-mod-manager"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "cc",
@@ -3443,14 +3443,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "poe2-mod-manager-gpui"
-version = "0.1.0"
+name = "poe-mod-manager-gpui"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "futures",
  "gpui",
  "gpui_platform",
- "poe2-mod-manager",
+ "poe-mod-manager",
  "serde",
  "serde_json",
 ]

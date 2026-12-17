@@ -1,6 +1,6 @@
-﻿//! Path of Exile Mod Manager - GPUI front-end, black dark theme.
+//! Path of Exile Mod Manager - GPUI front-end, black dark theme.
 //!
-//! Engine: `poe2_mod_manager` library (same crate as the CLI/Win32 binary).
+//! Engine: `poe_mod_manager` library (same crate as the CLI/Win32 binary).
 //! `--cli ...` is handled by the shared command line in the library.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -10,9 +10,9 @@ use gpui::{
     div, prelude::*, px, rgb, size,
 };
 use gpui_platform::application;
-use poe2_mod_manager::game::{self, Settings};
-use poe2_mod_manager::ops::{self, ModState, Status};
-use poe2_mod_manager::patches;
+use poe_mod_manager::game::{self, Settings};
+use poe_mod_manager::ops::{self, ModState, Status};
+use poe_mod_manager::{patches, performance, updates};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
@@ -38,6 +38,15 @@ const MODS: [&str; 3] = [
 enum WorkMsg {
     Line(String),
     Done(String),
+    Update(anyhow::Result<Option<updates::StagedUpdate>>),
+}
+
+enum AppUpdate {
+    Idle,
+    Checking,
+    Current,
+    Ready(updates::StagedUpdate),
+    Failed,
 }
 
 struct AppState {
@@ -47,6 +56,8 @@ struct AppState {
     status_line: String,
     log: Vec<SharedString>,
     busy: bool,
+    packaged_app: bool,
+    app_update: AppUpdate,
     last_auto_key: String,
     tx: Sender<WorkMsg>,
     rx: Receiver<WorkMsg>,
@@ -64,6 +75,8 @@ impl AppState {
             status_line: String::new(),
             log: Vec::new(),
             busy: false,
+            packaged_app: updates::is_packaged_app(),
+            app_update: AppUpdate::Idle,
             last_auto_key: String::new(),
             tx,
             rx,
@@ -91,7 +104,11 @@ impl AppState {
                     "{} | {} | {}",
                     st.version.display_name(),
                     dir.display(),
-                    if running { "game is running" } else { "game is closed" }
+                    if running {
+                        "game is running"
+                    } else {
+                        "game is closed"
+                    }
                 );
                 if self.settings.auto_apply && !running && !self.busy {
                     let key = format!(
@@ -140,8 +157,59 @@ impl AppState {
                     self.push_log(l);
                     self.busy = false;
                 }
+                WorkMsg::Update(result) => {
+                    self.app_update = match result {
+                        Ok(Some(update)) => AppUpdate::Ready(update),
+                        Ok(None) => AppUpdate::Current,
+                        Err(error) => {
+                            self.push_log(format!("App update failed: {error:#}"));
+                            AppUpdate::Failed
+                        }
+                    };
+                }
             }
         }
+    }
+
+    fn check_for_update(&mut self) {
+        if matches!(self.app_update, AppUpdate::Checking | AppUpdate::Ready(_)) {
+            return;
+        }
+        self.app_update = AppUpdate::Checking;
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(WorkMsg::Update(updates::prepare()));
+        });
+    }
+
+    fn install_update(&mut self, restart: bool) -> bool {
+        if self.busy || !matches!(self.app_update, AppUpdate::Ready(_)) {
+            return false;
+        }
+        let AppUpdate::Ready(update) = std::mem::replace(&mut self.app_update, AppUpdate::Idle)
+        else {
+            return false;
+        };
+        match update.launch(restart) {
+            Ok(()) => true,
+            Err(error) => {
+                self.push_log(format!("App update failed: {error:#}"));
+                self.app_update = AppUpdate::Failed;
+                false
+            }
+        }
+    }
+
+    fn can_close(&mut self) -> bool {
+        self.poll_work();
+        if self.busy {
+            self.push_log("Wait for the current game operation to finish before closing.");
+            return false;
+        }
+        if self.settings.auto_update_app && matches!(self.app_update, AppUpdate::Ready(_)) {
+            return self.install_update(false);
+        }
+        true
     }
 
     fn spawn_apply(&mut self) {
@@ -253,6 +321,34 @@ impl AppState {
         });
     }
 
+    fn spawn_performance(&mut self, action: performance::Action) {
+        if self.busy {
+            return;
+        }
+        let Some(dir) = self.game_dir.clone() else {
+            self.push_log("Select a game folder first.");
+            return;
+        };
+        self.busy = true;
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let result = performance::config_path_for_install(&dir)
+                .and_then(|path| performance::run(&path, action));
+            match result {
+                Ok(mut lines) => {
+                    let summary = lines.pop().unwrap_or_default();
+                    for line in lines {
+                        let _ = tx.send(WorkMsg::Line(line));
+                    }
+                    let _ = tx.send(WorkMsg::Done(summary));
+                }
+                Err(e) => {
+                    let _ = tx.send(WorkMsg::Done(format!("Error: {e:#}")));
+                }
+            }
+        });
+    }
+
     fn do_autodetect(&mut self) {
         match game::auto_detect() {
             Some(p) => {
@@ -345,6 +441,70 @@ impl Render for AppState {
                     .child("Camera zoom, enemy health bars and full minimap for Path of Exile and Path of Exile 2."),
             );
 
+        let app_updates = {
+            let mut row = div().flex().flex_wrap().items_center().gap_2().child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .child(format!("App v{}", updates::VERSION)),
+            );
+            if self.packaged_app {
+                let auto_updates = self.settings.auto_update_app;
+                let check = button("Check for updates", "check-app-update", cx, |this, _| {
+                    this.check_for_update()
+                });
+                row = row.child(button(
+                    if auto_updates {
+                        "Auto-update on"
+                    } else {
+                        "Auto-update off"
+                    },
+                    "toggle-app-update",
+                    cx,
+                    |this, _| {
+                        this.settings.auto_update_app = !this.settings.auto_update_app;
+                        this.sync_settings();
+                        if this.settings.auto_update_app {
+                            this.check_for_update();
+                        }
+                    },
+                ));
+                row = match &self.app_update {
+                    AppUpdate::Idle => row.child(check),
+                    AppUpdate::Checking => row.child("Checking for and downloading updates…"),
+                    AppUpdate::Current => row.child(check).child("You’re up to date"),
+                    AppUpdate::Ready(update) => row
+                        .when(!busy, |row| {
+                            row.child(button(
+                                "Restart to update",
+                                "restart-app-update",
+                                cx,
+                                |this, cx| {
+                                    if this.install_update(true) {
+                                        cx.quit();
+                                    }
+                                },
+                            ))
+                        })
+                        .child(if busy {
+                            format!(
+                                "{} is ready. Wait for the current game operation.",
+                                update.tag
+                            )
+                        } else if auto_updates {
+                            format!("{} installs when you close the app", update.tag)
+                        } else {
+                            format!("{} is ready", update.tag)
+                        }),
+                    AppUpdate::Failed => row.child(check).child("Update failed. See log."),
+                };
+            }
+            row.child(button("Releases", "app-releases", cx, |_, cx| {
+                cx.open_url(updates::RELEASES_URL);
+            }))
+            .text_xs()
+        };
+
         // game folder row
         let game_row = div()
             .flex()
@@ -430,19 +590,9 @@ impl Render for AppState {
                                     .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .child(name),
                             )
-                            .child(
-                                div()
-                                    .text_color(rgb(MUTED))
-                                    .text_xs()
-                                    .child(desc),
-                            ),
+                            .child(div().text_color(rgb(MUTED)).text_xs().child(desc)),
                     )
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(rgb(color))
-                            .child(label),
-                    ),
+                    .child(div().text_sm().text_color(rgb(color)).child(label)),
             );
         }
 
@@ -505,11 +655,13 @@ impl Render for AppState {
                             .text_color(rgb(TEXT))
                             .child("After a game patch, re-apply everything automatically"),
                     )
-                    .on_click(cx.listener(|this: &mut AppState, _: &gpui::ClickEvent, _w, cx| {
-                        this.settings.auto_apply = !this.settings.auto_apply;
-                        this.sync_settings();
-                        cx.notify();
-                    })),
+                    .on_click(
+                        cx.listener(|this: &mut AppState, _: &gpui::ClickEvent, _w, cx| {
+                            this.settings.auto_apply = !this.settings.auto_apply;
+                            this.sync_settings();
+                            cx.notify();
+                        }),
+                    ),
             );
 
         // action buttons
@@ -529,10 +681,12 @@ impl Render for AppState {
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .cursor_pointer()
                     .child("Apply mods")
-                    .on_click(cx.listener(|this: &mut AppState, _: &gpui::ClickEvent, _w, cx| {
-                        this.spawn_apply();
-                        cx.notify();
-                    })),
+                    .on_click(
+                        cx.listener(|this: &mut AppState, _: &gpui::ClickEvent, _w, cx| {
+                            this.spawn_apply();
+                            cx.notify();
+                        }),
+                    ),
             )
             .child(
                 div()
@@ -548,10 +702,12 @@ impl Render for AppState {
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .cursor_pointer()
                     .child("Re-apply all")
-                    .on_click(cx.listener(|this: &mut AppState, _: &gpui::ClickEvent, _w, cx| {
-                        this.spawn_reapply();
-                        cx.notify();
-                    })),
+                    .on_click(
+                        cx.listener(|this: &mut AppState, _: &gpui::ClickEvent, _w, cx| {
+                            this.spawn_reapply();
+                            cx.notify();
+                        }),
+                    ),
             )
             .child(
                 div()
@@ -566,10 +722,12 @@ impl Render for AppState {
                     .text_sm()
                     .cursor_pointer()
                     .child("Revert my edits")
-                    .on_click(cx.listener(|this: &mut AppState, _: &gpui::ClickEvent, _w, cx| {
-                        this.spawn_revert();
-                        cx.notify();
-                    })),
+                    .on_click(
+                        cx.listener(|this: &mut AppState, _: &gpui::ClickEvent, _w, cx| {
+                            this.spawn_revert();
+                            cx.notify();
+                        }),
+                    ),
             )
             .child(
                 div()
@@ -584,11 +742,32 @@ impl Render for AppState {
                     .text_sm()
                     .cursor_pointer()
                     .child("Refresh")
-                    .on_click(cx.listener(|this: &mut AppState, _: &gpui::ClickEvent, _w, cx| {
-                        this.refresh();
-                        cx.notify();
-                    })),
+                    .on_click(
+                        cx.listener(|this: &mut AppState, _: &gpui::ClickEvent, _w, cx| {
+                            this.refresh();
+                            cx.notify();
+                        }),
+                    ),
             );
+
+        let performance_row = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(div().text_sm().child("Max Performance"))
+            .child(button("Preview", "perf-preview", cx, |this, _| {
+                this.spawn_performance(performance::Action::Preview)
+            }))
+            .child(button("Apply preset", "perf-apply", cx, |this, _| {
+                this.spawn_performance(performance::Action::Apply)
+            }))
+            .child(button("Restore settings", "perf-restore", cx, |this, _| {
+                this.spawn_performance(performance::Action::Restore)
+            }))
+            .child(div().text_xs().text_color(rgb(MUTED)).child(
+                "Lowers graphics quality and mutes game audio. Keeps your loot filter volume.",
+            ));
 
         // log
         let log_lines = self
@@ -597,12 +776,7 @@ impl Render for AppState {
             .rev()
             .take(60)
             .rev()
-            .map(|l| {
-                div()
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child(l.clone())
-            })
+            .map(|l| div().text_xs().text_color(rgb(MUTED)).child(l.clone()))
             .collect::<Vec<_>>();
         let log_panel = div()
             .id("log-scroll")
@@ -620,7 +794,9 @@ impl Render for AppState {
             .children(log_lines);
 
         div()
+            .id("main-scroll")
             .size_full()
+            .overflow_y_scroll()
             .flex()
             .flex_col()
             .gap_3()
@@ -628,7 +804,13 @@ impl Render for AppState {
             .bg(rgb(BG))
             .text_color(rgb(TEXT))
             .child(header)
-            .child(div().text_xs().text_color(rgb(MUTED)).child("Game folder (Path of Exile or Path of Exile 2)"))
+            .child(app_updates)
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .child("Game folder (Path of Exile or Path of Exile 2)"),
+            )
             .child(game_row)
             .child(mods_col)
             .child(
@@ -644,6 +826,7 @@ impl Render for AppState {
                     .child(zoom_row),
             )
             .child(actions)
+            .child(performance_row)
             .child(div().text_xs().text_color(rgb(MUTED)).child(status_line))
             .child(log_panel)
     }
@@ -700,10 +883,13 @@ fn round_button(
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if poe2_mod_manager::cli::wants_cli(&args) {
+    if updates::handle_startup(&args) {
+        return;
+    }
+    if poe_mod_manager::cli::wants_cli(&args) {
         #[cfg(windows)]
-        poe2_mod_manager::cli::attach_parent_console();
-        std::process::exit(poe2_mod_manager::cli::run(&args));
+        poe_mod_manager::cli::attach_parent_console();
+        std::process::exit(poe_mod_manager::cli::run(&args));
     }
 
     application().run(|cx: &mut App| {
@@ -724,11 +910,14 @@ fn main() {
                 }),
                 ..Default::default()
             },
-            |_window, cx| {
+            |window, cx| {
                 let state = AppState::new();
-                cx.new(|cx| {
+                let state = cx.new(|cx| {
                     let mut s = state;
                     s.refresh();
+                    if s.settings.auto_update_app && s.packaged_app {
+                        s.check_for_update();
+                    }
                     // poll worker messages every 200 ms, re-inspect the game every 2 s
                     cx.spawn(async move |this, cx| {
                         let mut n = 0u32;
@@ -749,7 +938,19 @@ fn main() {
                     })
                     .detach();
                     s
-                })
+                });
+                let weak = state.downgrade();
+                window.on_window_should_close(cx, move |_, cx| {
+                    weak.update(cx, |state, cx| {
+                        let close = state.can_close();
+                        if !close {
+                            cx.notify();
+                        }
+                        close
+                    })
+                    .unwrap_or(true)
+                });
+                state
             },
         )
         .detach();

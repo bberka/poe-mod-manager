@@ -12,7 +12,7 @@ Before you start
 
 First time
   1. Unzip this folder anywhere you like, for example Documents\Path of Exile Mod Manager.
-  2. Double-click poe2-mod-manager.exe.
+  2. Double-click poe-mod-manager.exe.
   3. Click Browse... to select the game you want to change. Pick the folder
      that contains Bundles2. Steam normally puts it in
      C:\Program Files (x86)\Steam\steamapps\common\Path of Exile
@@ -24,9 +24,15 @@ First time
   If Windows says "Windows protected your PC", click More info and then Run
   anyway. The file is not code signed.
 
+App updates
+  Auto-update checks GitHub when you open the app and installs a verified
+  update when you close it. Restart to update installs it and reopens the
+  window. Use Auto-update off and Check for updates for manual control.
+  Keep poe-mod-manager.exe in a folder you can write to.
+
 After a game update
   A patch puts the game files back. Any one of these puts the mods back:
-    - Open poe2-mod-manager.exe again. With "After a game patch, re-apply
+    - Open poe-mod-manager.exe again. With "After a game patch, re-apply
       everything automatically" ticked, the window applies them on its own.
     - Double-click reapply.cmd.
     - Press "Re-apply all" in the window.
@@ -34,9 +40,14 @@ After a game update
   Re-apply uses the mods and zoom from your last Apply, not the current
   checkboxes or zoom.
 
+Max Performance
+  Preview lists the changes for the selected game. Close the game and choose
+  Apply preset to lower graphics settings and mute game audio, keeping loot
+  filter volume. Restore settings undoes the preset while keeping later edits.
+
 Undo
   Click "Revert my edits" in the window, or run:
-    poe2-mod-manager.exe --cli revert
+    poe-mod-manager.exe --cli revert
 
 If something goes wrong
   "Path of Exile is running": close the game and try again.
@@ -45,11 +56,11 @@ If something goes wrong
   If it still fails, verify the game files in Steam.
 
 Command line (optional)
-  poe2-mod-manager.exe --cli status
-  poe2-mod-manager.exe --cli apply
-  poe2-mod-manager.exe --cli reapply
-  poe2-mod-manager.exe --cli revert
-  poe2-mod-manager.exe --cli list-mods
+  poe-mod-manager.exe --cli status
+  poe-mod-manager.exe --cli apply
+  poe-mod-manager.exe --cli reapply
+  poe-mod-manager.exe --cli revert
+  poe-mod-manager.exe --cli list-mods
 
 Source code, license (GPL-3.0) and issues:
   https://github.com/bberka/poe-mod-manager

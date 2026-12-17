@@ -1,8 +1,8 @@
 ﻿//! Command line entry point, shared by both executables (the classic Win32
-//! window and the GPUI window). Run `poe2-mod-manager --cli ...`.
+//! window and the GPUI window). Run `poe-mod-manager --cli ...`.
 
 use crate::ops::{self, ApplySummary};
-use crate::{bundle, game, hash, index, net, patches};
+use crate::{bundle, game, hash, index, net, patches, performance};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -251,14 +251,17 @@ pub fn run(args: &[String]) -> i32 {
     if cmd == "--help" || cmd == "-h" || cmd == "help" {
         println!("Path of Exile Mod Manager (Path of Exile and Path of Exile 2)\n");
         println!("Window:");
-        println!("  poe2-mod-manager                       open the window");
+        println!("  poe-mod-manager                       open the window");
         println!("Command line:");
         println!("  --cli status [--game DIR]              show what is applied");
         println!("  --cli apply [--game DIR] [--mods a,b] [--zoom 1.9]");
         println!("                                         no flags: re-apply the last applied mods");
         println!("  --cli reapply [--game DIR]             re-apply all mods after a game patch");
         println!("  --cli revert [--game DIR]              undo the edits");
+        println!("  --cli performance <preview|apply|restore> [--game DIR | --config FILE]");
+        println!("                                         manage the Max Performance preset");
         println!("  --cli list-mods                        print all mod ids");
+        println!("  --cli app-version                      print the mod manager version");
         println!("  --cli version                          current Path of Exile 2 version from the patch server");
         return 0;
     }
@@ -272,6 +275,11 @@ pub fn run(args: &[String]) -> i32 {
     let resolve_dir = || flag("--game").map(PathBuf::from).or_else(game::find_game_dir);
 
     match cmd {
+        "app-version" => {
+            println!("{}", crate::updates::VERSION);
+            0
+        }
+        "performance" => run_performance(&args[1..]),
         "list-mods" => {
             println!("core mods:");
             for id in patches::ALL {
@@ -385,6 +393,46 @@ pub fn run(args: &[String]) -> i32 {
         _ => {
             eprintln!("unknown command '{cmd}' (try --help)");
             2
+        }
+    }
+}
+
+fn run_performance(args: &[String]) -> i32 {
+    use performance::Action;
+
+    let usage = "Usage: --cli performance <preview|apply|restore> [--game DIR | --config FILE]";
+    let action = match args.first().map(String::as_str) {
+        Some("preview") => Action::Preview,
+        Some("apply") => Action::Apply,
+        Some("restore") => Action::Restore,
+        _ => {
+            eprintln!("{usage}");
+            return 2;
+        }
+    };
+    let config = |dir: Option<PathBuf>| {
+        let dir = dir.ok_or_else(|| anyhow::anyhow!("No game install found. Pass --game DIR."))?;
+        performance::config_path_for_install(&dir)
+    };
+    let path = match &args[1..] {
+        [] => config(game::find_game_dir()),
+        [flag, path] if flag == "--game" => config(Some(PathBuf::from(path))),
+        [flag, path] if flag == "--config" => Ok(PathBuf::from(path)),
+        _ => {
+            eprintln!("{usage}");
+            return 2;
+        }
+    };
+    match path.and_then(|path| performance::run(&path, action)) {
+        Ok(lines) => {
+            for line in lines {
+                println!("{line}");
+            }
+            0
+        }
+        Err(e) => {
+            eprintln!("error: {e:#}");
+            1
         }
     }
 }

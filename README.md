@@ -25,10 +25,10 @@ The manager detects the game from the selected folder and tracks applied mods se
 
 Works on Windows 10 and 11, 64-bit, on Steam, Epic and standalone installs.
 
-1. Download `poe2-mod-manager.zip` from the [Releases page](https://github.com/bberka/poe-mod-manager/releases/latest).
+1. Download `poe-mod-manager.zip` from the [Releases page](https://github.com/bberka/poe-mod-manager/releases/latest).
 2. Unzip the folder somewhere you can find it, for example `Documents\Path of Exile Mod Manager`.
 3. Close the game before applying mods.
-4. Double-click `poe2-mod-manager.exe`.
+4. Double-click `poe-mod-manager.exe`.
 5. If Windows says "Windows protected your PC", click More info and then Run anyway. The file is not code signed.
 6. Check the game shown in the window. Click Browse... to switch games or select an install manually.
 7. Tick the mods you want and set the camera zoom.
@@ -39,33 +39,53 @@ What is in the zip:
 
 | File | Purpose |
 | --- | --- |
-| `poe2-mod-manager.exe` | The window and the command line. |
+| `poe-mod-manager.exe` | The window and the command line. |
 | `reapply.cmd` | Double-click after a game patch to put the mods back. |
 | `README.txt` | These instructions in plain text. |
 | `LICENSE`, `NOTICE` | License and third-party credits. |
+
+## App updates
+
+The app shows its version and update controls at the top of the window. With **Auto-update on**, it checks GitHub when opened, downloads and verifies any newer stable release, and installs it when you close the window. Choose **Restart to update** to install immediately and reopen the app. Turn **Auto-update off** to use **Check for updates** and **Restart to update** manually.
+
+If you are upgrading from v0.1.0, download the current release using the link above and open the new `poe-mod-manager.exe`. Existing manager settings and mod records carry over. Put the app in a folder you can write to so it can replace its executable and save the previous one as `poe-mod-manager.exe.bak`.
 
 ## After a game update
 
 A game patch replaces the files the tool changed, and the mods stop working. Any one of these puts them back:
 
-- Open `poe2-mod-manager.exe` again. The option "After a game patch, re-apply everything automatically" is on by default. The window restores the mods once it sees the game folder was reset and the game is closed.
+- Open `poe-mod-manager.exe` again. The option "After a game patch, re-apply everything automatically" is on by default. The window restores the mods once it sees the game folder was reset and the game is closed.
 - Double-click `reapply.cmd`.
 - Press Re-apply all in the window.
 
 Re-apply uses the mods and zoom from your last Apply, not the current checkboxes or zoom control. Setting the zoom to 2.2 and not clicking Apply mods leaves the next re-apply at the old value.
+
+## Max Performance
+
+Select your game folder and click **Preview** in Max Performance to see the proposed config changes. Close the game and click **Apply preset** to lower graphics settings, enable dynamic resolution and particle culling, and mute game audio while keeping your loot filter volume. The preset uses settings present in the selected game's config. It keeps your renderer, upscaler, window mode, sync, chat and driver preferences.
+
+Click **Restore settings** to undo the preset. Restore gives each modified setting its previous value if it still matches the preset. If you changed a value in-game after applying, restore keeps your newer value.
+
+```powershell
+poe-mod-manager.exe --cli performance preview
+poe-mod-manager.exe --cli performance apply
+poe-mod-manager.exe --cli performance restore
+```
+
+Use `--game DIR` to select the other game or `--config FILE` to target an existing config directly. Run the game once to generate its config.
 
 ## Extra mods for Path of Exile 2
 
 The window lists the three main mods. Thirty more ids exist and are applied from the command line. To see them all:
 
 ```
-poe2-mod-manager.exe --cli list-mods
+poe-mod-manager.exe --cli list-mods
 ```
 
 Apply any set by listing the ids after `--mods`:
 
 ```
-poe2-mod-manager.exe --cli apply --mods forcezoom,minimapreveal,monsterhpbar,nullfog,nullshadows --zoom 1.9
+poe-mod-manager.exe --cli apply --mods forcezoom,minimapreveal,monsterhpbar,nullfog,nullshadows --zoom 1.9
 ```
 
 The extra IDs come from the old patcher's PoE2 rules. Compatibility with Path of Exile 1 is unverified. Apply them with the game closed and use Revert my edits if something looks wrong.
@@ -109,7 +129,7 @@ Two ids are placeholders and do nothing yet: `nullatlasfog` and `removeshatter`.
 
 ## Undo
 
-Press Revert my edits in the window, or run `poe2-mod-manager.exe --cli revert`. This restores the files this tool changed. To get a completely untouched game, delete the `Bundles2\poe2mm` folder and let Steam verify the game files (or let the game update).
+Press Revert my edits in the window, or run `poe-mod-manager.exe --cli revert`. This restores the files this tool changed. To get a completely untouched game, delete the `Bundles2\poe2mm` folder and let Steam verify the game files (or let the game update).
 
 ## If something goes wrong
 
@@ -121,18 +141,18 @@ Press Revert my edits in the window, or run `poe2-mod-manager.exe --cli revert`.
 ## Command line
 
 ```
-poe2-mod-manager.exe --cli status
-poe2-mod-manager.exe --cli apply [--mods a,b] [--zoom 1.9]
-poe2-mod-manager.exe --cli reapply
-poe2-mod-manager.exe --cli revert
-poe2-mod-manager.exe --cli list-mods
-poe2-mod-manager.exe --cli version
+poe-mod-manager.exe --cli status
+poe-mod-manager.exe --cli apply [--mods a,b] [--zoom 1.9]
+poe-mod-manager.exe --cli reapply
+poe-mod-manager.exe --cli revert
+poe-mod-manager.exe --cli list-mods
+poe-mod-manager.exe --cli version
 ```
 
 Pass `--game DIR` to `status`, `apply`, `reapply` or `revert` to target a specific install. For example, this applies the three core mods to the default Steam install of Path of Exile.
 
 ```
-poe2-mod-manager.exe --cli apply --game "C:\Program Files (x86)\Steam\steamapps\common\Path of Exile" --mods forcezoom,monsterhpbar,minimapreveal --zoom 1.9
+poe-mod-manager.exe --cli apply --game "C:\Program Files (x86)\Steam\steamapps\common\Path of Exile" --mods forcezoom,monsterhpbar,minimapreveal --zoom 1.9
 ```
 
 The `version` command reports the Path of Exile 2 patch server version.
@@ -148,21 +168,25 @@ Bundles are read and written with the open-source Oodle codec in `third_party/oo
 Requirements: Rust stable and the Visual Studio C++ build tools. The release build links the C runtime statically, so the exe needs no Visual C++ redistributable.
 
 ```
-cargo build --release                 # classic Win32 window, also the CLI
+cargo build --locked --release        # poe-mod-manager-win32.exe
 cd ui-gpui
-cargo build --release                 # GPUI window (the one shipped in releases)
+cargo build --locked --release        # poe-mod-manager.exe
 ```
 
 Scripts in `scripts\`:
 
 | Script | What it does |
 | --- | --- |
-| `package.ps1` | Builds the GPUI window and writes `dist\poe2-mod-manager.zip`. |
+| `package.ps1` | Builds the GPUI window and writes `dist\poe-mod-manager.zip` and `dist\poe-mod-manager.exe`. |
 | `update.ps1` | `git pull`, rebuild, re-apply. `update.cmd` at the repo root calls it. |
 | `update.ps1 -StatusOnly` | Shows what is applied. |
 | `update.ps1 -Mods a,b -Zoom 1.9` | Applies a specific set instead of re-applying. |
 
 `game_path.txt` can select a game folder for the update scripts. With no entry, the scripts use the app's saved game or an auto-detected install.
+
+## Publish a version
+
+Update both Cargo manifests to the same `MAJOR.MINOR.PATCH` and regenerate their lockfiles. Commit those files with your changes, then push the commit and its matching tag, for example `v0.2.0`. The [Windows release workflow](.github/workflows/release.yml) tests the tagged source, verifies the packaged executable reports that version, and publishes both downloads to GitHub Releases. The app uses the executable and its SHA-256 digest from the stable release.
 
 ## Credits and license
 

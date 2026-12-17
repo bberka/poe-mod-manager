@@ -4,9 +4,9 @@
 //!   * zoom slider (1.0x .. 2.5x) + auto-apply toggle
 //!   * Apply / Revert / Refresh buttons + status line + log box
 
-use poe2_mod_manager::game::{self, Settings};
-use poe2_mod_manager::ops::{self, ModState, Status};
-use poe2_mod_manager::patches;
+use poe_mod_manager::game::{self, Settings};
+use poe_mod_manager::ops::{self, ModState, Status};
+use poe_mod_manager::{patches, performance};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -41,6 +41,10 @@ const ID_REVERT: usize = 502;
 const ID_REFRESH: usize = 503;
 const ID_STATUS_LINE: usize = 504;
 const ID_LOG: usize = 505;
+const ID_PERF_PREVIEW: usize = 506;
+const ID_PERF_APPLY: usize = 507;
+const ID_PERF_RESTORE: usize = 508;
+const ID_PERF_LABEL: usize = 509;
 const ID_TITLE: usize = 510;
 const ID_SUBTITLE: usize = 511;
 const ID_GAME_LABEL: usize = 512;
@@ -251,7 +255,10 @@ impl App {
     }
 
     fn set_busy(&self, busy: bool) {
-        for id in [ID_APPLY, ID_REVERT, ID_REFRESH, ID_BROWSE, ID_AUTODETECT] {
+        for id in [
+            ID_APPLY, ID_REVERT, ID_REFRESH, ID_BROWSE, ID_AUTODETECT,
+            ID_PERF_PREVIEW, ID_PERF_APPLY, ID_PERF_RESTORE,
+        ] {
             let h = self.h(id);
             if !h.is_null() {
                 unsafe { EnableWindow(h, if busy { 0 } else { 1 }) };
@@ -335,6 +342,40 @@ impl App {
         });
     }
 
+    fn do_performance(&mut self, action: performance::Action) {
+        let Some(dir) = self.game_dir.clone() else {
+            self.log("Select a game folder first.");
+            return;
+        };
+        if self.busy.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        self.set_busy(true);
+        let tx = self.tx.clone();
+        let busy = self.busy.clone();
+        let hwnd_raw = self.hwnd as isize;
+        std::thread::spawn(move || {
+            let result = performance::config_path_for_install(&dir)
+                .and_then(|path| performance::run(&path, action));
+            match result {
+                Ok(mut lines) => {
+                    let summary = lines.pop().unwrap_or_default();
+                    for line in lines {
+                        let _ = tx.send(line);
+                    }
+                    let _ = tx.send(format!("__DONE__{summary}"));
+                }
+                Err(e) => {
+                    let _ = tx.send(format!("__DONE__Error: {e:#}"));
+                }
+            }
+            busy.store(false, Ordering::SeqCst);
+            unsafe {
+                PostMessageW(hwnd_raw as HWND, WM_APP_TICK, 0, 0);
+            }
+        });
+    }
+
     fn do_browse(&mut self) {
         use windows_sys::Win32::UI::Shell::{SHBrowseForFolderW, SHGetPathFromIDListW, BROWSEINFOW};
         unsafe {
@@ -392,7 +433,7 @@ impl App {
             .game_dir
             .as_ref()
             .and_then(|d| {
-                std::fs::metadata(poe2_mod_manager::index::index_path(&game::bundles_dir(d)))
+                std::fs::metadata(poe_mod_manager::index::index_path(&game::bundles_dir(d)))
                     .ok()
                     .and_then(|m| m.modified().ok())
             });
@@ -517,6 +558,9 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     ID_APPLY => app.do_apply(),
                     ID_REVERT => app.do_revert(),
                     ID_REFRESH => app.refresh_status(true),
+                    ID_PERF_PREVIEW => app.do_performance(performance::Action::Preview),
+                    ID_PERF_APPLY => app.do_performance(performance::Action::Apply),
+                    ID_PERF_RESTORE => app.do_performance(performance::Action::Restore),
                     ID_OPEN_GAME_FOLDER => {
                         if let Some(d) = &app.game_dir {
                             let verb = wide("open");
@@ -694,6 +738,13 @@ fn layout(app: &mut App) {
         );
         y += bh + app.px(10.0);
 
+        place(ID_PERF_PREVIEW, m, y, app.px(154.0), bh);
+        place(ID_PERF_APPLY, m + app.px(162.0), y, app.px(104.0), bh);
+        place(ID_PERF_RESTORE, m + app.px(274.0), y, app.px(112.0), bh);
+        y += bh + app.px(4.0);
+        place(ID_PERF_LABEL, m, y, cw - 2 * m, app.px(20.0));
+        y += app.px(28.0);
+
         // log
         let log_h = (ch - y - app.px(14.0)).max(app.px(80.0));
         place(ID_LOG, m, y, cw - 2 * m, log_h);
@@ -809,6 +860,10 @@ fn create_controls(app: &mut App) {
         mk(app, "BUTTON", "Revert my edits", WS_TABSTOP | BS_PUSHBUTTON as u32, 0, ID_REVERT, app.font);
         mk(app, "BUTTON", "Refresh", WS_TABSTOP | BS_PUSHBUTTON as u32, 0, ID_REFRESH, app.font);
         mk(app, "STATIC", "", SS_LEFT, 0, ID_STATUS_LINE, app.font_small);
+        mk(app, "BUTTON", "Preview Max Performance", WS_TABSTOP | BS_PUSHBUTTON as u32, 0, ID_PERF_PREVIEW, app.font);
+        mk(app, "BUTTON", "Apply preset", WS_TABSTOP | BS_PUSHBUTTON as u32, 0, ID_PERF_APPLY, app.font);
+        mk(app, "BUTTON", "Restore settings", WS_TABSTOP | BS_PUSHBUTTON as u32, 0, ID_PERF_RESTORE, app.font);
+        mk(app, "STATIC", "Max Performance lowers graphics quality and mutes game audio. Loot filter volume is preserved.", SS_LEFT, 0, ID_PERF_LABEL, app.font_small);
 
         let log = mk(
             app,

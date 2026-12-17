@@ -15,3 +15,5 @@ pub mod ops;
 pub mod patches;
 pub mod ao_text;
 pub mod patches_extra;
+pub mod performance;
+pub mod updates;

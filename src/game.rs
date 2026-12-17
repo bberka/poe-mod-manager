@@ -117,6 +117,9 @@ pub struct Settings {
     /// Whether auto-apply on game update is enabled.
     #[serde(default = "default_true")]
     pub auto_apply: bool,
+    /// Check for manager updates on startup and install them when the window closes.
+    #[serde(default = "default_true")]
+    pub auto_update_app: bool,
     /// Zoom factor.
     #[serde(default = "default_zoom")]
     pub zoom: f32,
@@ -139,12 +142,14 @@ impl Settings {
             Ok(t) => serde_json::from_str(&t).unwrap_or_else(|_| {
                 let mut s = Settings::default();
                 s.auto_apply = true;
+                s.auto_update_app = true;
                 s.zoom = crate::patches::DEFAULT_ZOOM;
                 s
             }),
             Err(_) => {
                 let mut s = Settings::default();
                 s.auto_apply = true;
+                s.auto_update_app = true;
                 s.zoom = crate::patches::DEFAULT_ZOOM;
                 s.wanted = vec![
                     crate::patches::ID_FORCEZOOM.to_string(),
@@ -288,11 +293,13 @@ pub fn game_running() -> bool {
             let len = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
             let name: String = String::from_utf16_lossy(&e.szExeFile[..len]);
             let lower = name.to_ascii_lowercase();
-            if lower == "pathofexilesteam.exe"
-                || lower == "pathofexile.exe"
-                || lower == "pathofexileegs.exe"
-                || lower == "pathofexile_kg.exe"
-            {
+            if matches!(
+                lower.as_str(),
+                "pathofexile.exe" | "pathofexile_x64.exe"
+                    | "pathofexilesteam.exe" | "pathofexile_x64steam.exe"
+                    | "pathofexileegs.exe" | "pathofexile_x64egs.exe"
+                    | "pathofexile_kg.exe"
+            ) {
                 found = true;
                 break;
             }

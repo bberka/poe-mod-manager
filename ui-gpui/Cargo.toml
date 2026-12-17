@@ -1,13 +1,13 @@
 [package]
-name = "poe2-mod-manager-gpui"
-version = "0.1.0"
+name = "poe-mod-manager-gpui"
+version = "0.2.0"
 edition = "2024"
 description = "Path of Exile Mod Manager — GPUI front-end (black dark theme)"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/bberka/poe-mod-manager"
 
 [[bin]]
-name = "poe2-mod-manager-gpui"
+name = "poe-mod-manager"
 path = "src/main.rs"
 
 [profile.release]
@@ -17,7 +17,7 @@ strip = false
 codegen-units = 16
 
 [dependencies]
-poe2-mod-manager = { path = ".." }
+poe-mod-manager = { path = ".." }
 gpui = { version = "0.3", default-features = false, features = ["font-kit"] }
 gpui_platform = { version = "0.3", default-features = false, features = ["multithreaded"] }
 futures = "0.3"

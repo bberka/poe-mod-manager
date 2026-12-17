@@ -5,7 +5,7 @@
 .DESCRIPTION
     Runs from a repo checkout:
       1. git pull
-      2. cargo build --release (CLI + Win32 binary)
+      2. cargo build --release (Windows app and CLI)
       3. re-apply the wanted mods to the game folder (from game_path.txt, or -GameDir)
 
     The game must be closed (the app refuses to patch while it is running).
@@ -50,22 +50,22 @@ function Read-GamePath {
 }
 
 if (-not $GameDir) { $GameDir = Read-GamePath }
+$target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $repo "target" }
 
 if (-not $SkipPull) {
     Write-Host "`n== git pull" -ForegroundColor Cyan
     Push-Location -LiteralPath $repo
-    try { git pull --ff-only } finally { Pop-Location }
+    try { git pull --ff-only; if ($LASTEXITCODE -ne 0) { throw "git pull failed" } } finally { Pop-Location }
 }
 
 if (-not $SkipBuild) {
     Write-Host "`n== cargo build --release (GPUI app, also the CLI)" -ForegroundColor Cyan
     Push-Location -LiteralPath (Join-Path $repo "ui-gpui")
-    try { cargo build --release } finally { Pop-Location }
+    try { cargo build --locked --release --target-dir $target; if ($LASTEXITCODE -ne 0) { throw "Build failed" } } finally { Pop-Location }
 }
 
-$target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $repo "target" }
-$exe = Join-Path $target "release\poe2-mod-manager-gpui.exe"
-if (-not (Test-Path -LiteralPath $exe)) { throw "poe2-mod-manager-gpui.exe not found (build failed?)" }
+$exe = Join-Path $target "release\poe-mod-manager.exe"
+if (-not (Test-Path -LiteralPath $exe)) { throw "poe-mod-manager.exe not found (build failed?)" }
 
 # save the game path for next time (literal write; never interprets brackets/spaces)
 if ($GameDir) {
