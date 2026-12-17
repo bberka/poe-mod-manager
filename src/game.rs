@@ -1,9 +1,32 @@
-//! Locate the PoE2 install (Steam / standalone / Epic) and read its settings.
+//! Locate the PoE1 / PoE2 install (Steam / standalone / Epic) and read its settings.
 
 use anyhow::{bail, Result};
 use std::path::{Path, PathBuf};
 
-/// A candidate that looks like a PoE2 install folder.
+/// Which game an install is. Detected from the index contents, not the path.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum GameVersion {
+    Poe1,
+    Poe2,
+}
+
+impl GameVersion {
+    pub fn display_name(self) -> &'static str {
+        match self {
+            GameVersion::Poe1 => "Path of Exile",
+            GameVersion::Poe2 => "Path of Exile 2",
+        }
+    }
+
+    pub fn slug(self) -> &'static str {
+        match self {
+            GameVersion::Poe1 => "poe1",
+            GameVersion::Poe2 => "poe2",
+        }
+    }
+}
+
+/// A candidate that looks like a PoE install folder (both games use Bundles2).
 fn is_game_dir(p: &Path) -> bool {
     p.join("Bundles2").join("_.index.bin").is_file()
 }
@@ -57,8 +80,12 @@ fn steam_manifest_dirs(steam_root: &Path) -> Vec<PathBuf> {
     dirs
 }
 
-fn appmanifest_installdir(steamapps: &Path) -> Option<String> {
-    let manifest = steamapps.join("appmanifest_2694490.acf");
+/// Steam app ids: PoE1 is 238960, PoE2 is 2694490.
+const APP_POE1: &str = "238960";
+const APP_POE2: &str = "2694490";
+
+fn appmanifest_installdir(steamapps: &Path, appid: &str) -> Option<String> {
+    let manifest = steamapps.join(format!("appmanifest_{appid}.acf"));
     let text = std::fs::read_to_string(manifest).ok()?;
     for line in text.lines() {
         let t = line.trim();
@@ -144,7 +171,8 @@ pub fn settings_path() -> PathBuf {
     settings_file()
 }
 
-/// Find the game directory (configured path first, then auto-detect).
+/// Find the game directory (configured path first, then auto-detect: PoE2,
+/// then PoE1).
 pub fn find_game_dir() -> Option<PathBuf> {
     let settings = Settings::load();
     if let Some(s) = &settings.game_dir {
@@ -153,10 +181,10 @@ pub fn find_game_dir() -> Option<PathBuf> {
             return Some(p);
         }
     }
-    auto_detect()
+    auto_detect().or_else(auto_detect_poe1)
 }
 
-pub fn auto_detect() -> Option<PathBuf> {
+fn auto_detect_steam_for(appid: &str, fallback_dir: &str) -> Option<PathBuf> {
     for root in steam_library_roots() {
         if !root.is_dir() {
             continue;
@@ -165,23 +193,49 @@ pub fn auto_detect() -> Option<PathBuf> {
             if !apps.is_dir() {
                 continue;
             }
-            let dirname = appmanifest_installdir(&apps).unwrap_or_else(|| "Path of Exile 2".into());
-            let cand = apps.join("common").join(dirname);
+            let dirname =
+                appmanifest_installdir(&apps, appid).unwrap_or_else(|| fallback_dir.to_string());
+            let cand = apps.join("common").join(&dirname);
             if is_game_dir(&cand) {
                 return Some(cand);
             }
             // fallback common name even without manifest
-            let cand2 = apps.join("common").join("Path of Exile 2");
+            let cand2 = apps.join("common").join(fallback_dir);
             if is_game_dir(&cand2) {
                 return Some(cand2);
             }
         }
     }
-    // Standalone / Epic defaults
+    None
+}
+
+/// Auto-detect a PoE2 install (Steam first, then standalone / Epic defaults).
+pub fn auto_detect() -> Option<PathBuf> {
+    if let Some(p) = auto_detect_steam_for(APP_POE2, "Path of Exile 2") {
+        return Some(p);
+    }
     for p in [
         r"C:\Program Files (x86)\Grinding Gear Games\Path of Exile 2",
         r"C:\Program Files\Grinding Gear Games\Path of Exile 2",
         r"C:\Program Files\Epic Games\PathOfExile2",
+    ] {
+        let pb = PathBuf::from(p);
+        if is_game_dir(&pb) {
+            return Some(pb);
+        }
+    }
+    None
+}
+
+/// Auto-detect a Path of Exile 1 install.
+pub fn auto_detect_poe1() -> Option<PathBuf> {
+    if let Some(p) = auto_detect_steam_for(APP_POE1, "Path of Exile") {
+        return Some(p);
+    }
+    for p in [
+        r"C:\Program Files (x86)\Grinding Gear Games\Path of Exile",
+        r"C:\Program Files\Grinding Gear Games\Path of Exile",
+        r"C:\Program Files\Epic Games\PathOfExile",
     ] {
         let pb = PathBuf::from(p);
         if is_game_dir(&pb) {
@@ -201,7 +255,7 @@ pub fn validate_game_dir(p: &Path) -> Result<()> {
     }
     if !p.join("Bundles2").join("_.index.bin").is_file() {
         bail!(
-            "'{}' does not contain Bundles2\\_.index.bin — not a Path of Exile 2 folder",
+            "'{}' does not contain Bundles2\\_.index.bin - not a Path of Exile folder",
             p.display()
         );
     }

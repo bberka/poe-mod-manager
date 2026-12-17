@@ -1,4 +1,4 @@
-//! Command line entry point, shared by both executables (the classic Win32
+﻿//! Command line entry point, shared by both executables (the classic Win32
 //! window and the GPUI window). Run `poe2-mod-manager --cli ...`.
 
 use crate::ops::{self, ApplySummary};
@@ -249,7 +249,7 @@ pub fn run(args: &[String]) -> i32 {
     let cmd = rest.get(0).map(|s| s.as_str()).unwrap_or("help");
     let args = &rest;
     if cmd == "--help" || cmd == "-h" || cmd == "help" {
-        println!("poe2-mod-manager - mod manager for Path of Exile 2\n");
+        println!("poe2-mod-manager - mod manager for Path of Exile and Path of Exile 2\n");
         println!("Window:");
         println!("  poe2-mod-manager                       open the window");
         println!("Command line:");
@@ -294,12 +294,12 @@ pub fn run(args: &[String]) -> i32 {
         }
         "status" => {
             let Some(dir) = resolve_dir() else {
-                eprintln!("Path of Exile 2 not found. Pass --game <dir>.");
+                eprintln!("No Path of Exile install found. Pass --game <dir>.");
                 return 2;
             };
             match ops::inspect(&dir) {
                 Ok(st) => {
-                    println!("Game: {}", dir.display());
+                    println!("Game: {} ({})", dir.display(), st.version.display_name());
                     println!("Running: {}", st.game_running);
                     for id in patches::ALL {
                         let s = match st.state_of(id) {
@@ -322,7 +322,7 @@ pub fn run(args: &[String]) -> i32 {
         }
         "apply" => {
             let Some(dir) = resolve_dir() else {
-                eprintln!("Path of Exile 2 not found. Pass --game <dir>.");
+                eprintln!("No Path of Exile install found. Pass --game <dir>.");
                 return 2;
             };
             let explicit_mods = flag("--mods");
@@ -343,7 +343,7 @@ pub fn run(args: &[String]) -> i32 {
         }
         "reapply" => {
             let Some(dir) = resolve_dir() else {
-                eprintln!("Path of Exile 2 not found. Pass --game <dir>.");
+                eprintln!("No Path of Exile install found. Pass --game <dir>.");
                 return 2;
             };
             match ops::reapply(&dir, &|m, _| println!("  {m}")) {
@@ -365,7 +365,7 @@ pub fn run(args: &[String]) -> i32 {
         }
         "revert" => {
             let Some(dir) = resolve_dir() else {
-                eprintln!("Path of Exile 2 not found. Pass --game <dir>.");
+                eprintln!("No Path of Exile install found. Pass --game <dir>.");
                 return 2;
             };
             match ops::revert(&dir) {

@@ -1,6 +1,6 @@
 # PoE2 Mod Manager
 
-A small Windows program that changes three things in Path of Exile 2:
+A small Windows program that changes three things in Path of Exile 2, and in Path of Exile 1 as well:
 
 | Mod | Effect |
 | --- | --- |
@@ -10,16 +10,22 @@ A small Windows program that changes three things in Path of Exile 2:
 
 It edits the game's own data files under `Bundles2`. No AutoHotkey, no .NET runtime and no other tool is needed.
 
+## Path of Exile 1
+
+The same three mods work on Path of Exile 1. Point the tool at the Path of Exile folder (it contains `Bundles2\_.index.bin`; the Steam default is `C:\Program Files (x86)\Steam\steamapps\common\Path of Exile`) with Browse... in the window, or pass `--game "C:\...\Path of Exile"` on the command line. The tool reads the game folder and picks the right files on its own: PoE1 has its own list of camera files, and its minimap reveal edits the shader source instead of replacing compiled shaders.
+
+The extra mod ids in the table below are PoE2 patches. On PoE1 they are not tested.
+
 ## Install
 
 Works on Windows 10 and 11, 64-bit, on Steam, Epic and standalone installs.
 
 1. Download `poe2-mod-manager.zip` from the [Releases page](https://github.com/bberka/poe2-mod-manager/releases/latest).
 2. Unzip the folder somewhere you can find it, for example `Documents\PoE2 Mod Manager`.
-3. Close Path of Exile 2. The tool will not change the game while it is running.
+3. Close Path of Exile. The tool will not change the game while it is running.
 4. Double-click `poe2-mod-manager.exe`.
 5. If Windows says "Windows protected your PC", click More info and then Run anyway. The file is not code signed.
-6. The window finds the game folder on its own when the game was installed through Steam. If it shows "Path of Exile 2 not found", click Browse... and pick the game folder. It contains `Bundles2\_.index.bin`; the Steam default is `C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2`.
+6. The window finds the game folder on its own when the game was installed through Steam. If it shows "No Path of Exile folder set", click Browse... and pick the game folder. It contains `Bundles2\_.index.bin`; the Steam default is `C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2` or `C:\Program Files (x86)\Steam\steamapps\common\Path of Exile`.
 7. Tick the mods you want and set the camera zoom.
 8. Click Apply mods and wait for the line that starts with "Applied -".
 9. Start the game.

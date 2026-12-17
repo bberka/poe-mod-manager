@@ -9,7 +9,7 @@
 //!    truth on disk (also after a game update that replaced the index).
 
 use crate::bundle::{self, encode_bundle};
-use crate::game::{bundles_dir, Settings};
+use crate::game::{bundles_dir, GameVersion, Settings};
 use crate::hash;
 use crate::index::{GameBundles, Index};
 use crate::patches;
@@ -98,6 +98,8 @@ pub enum ModState {
 #[derive(Clone, Debug)]
 pub struct Status {
     pub game_dir: PathBuf,
+    /// Which game this install is (PoE1 or PoE2), read from the index.
+    pub version: GameVersion,
     pub game_running: bool,
     pub forcezoom: ModState,
     /// zoom factor currently present in the game (if applied)
@@ -105,6 +107,20 @@ pub struct Status {
     pub monsterhp: ModState,
     pub minimapreveal: ModState,
     pub index_mtime: Option<std::time::SystemTime>,
+}
+
+/// Tell PoE1 and PoE2 apart from the index contents. PoE2 moved stat
+/// descriptions to `data/statdescriptions/`, PoE1 still has them under
+/// `metadata/statdescriptions/`; the old patcher uses the same split.
+pub fn detect_version(index: &Index) -> GameVersion {
+    if index
+        .get("metadata/statdescriptions/stat_descriptions.csd")
+        .is_some()
+    {
+        GameVersion::Poe1
+    } else {
+        GameVersion::Poe2
+    }
 }
 
 impl Status {
@@ -151,6 +167,7 @@ pub fn inspect(game_dir: &Path) -> Result<Status> {
     let b = bundle::read_bundle(&idx_bytes).context("decoding _.index.bin")?;
     let mut index = Index::parse(&b.data).context("parsing index")?;
     let mut bundles = GameBundles::new(&bdir);
+    let version = detect_version(&index);
 
     // ---- forcezoom (checked on character.ot) ----
     let forcezoom = match read_index_file(&mut bundles, &index, patches::CHARACTER_OT) {
@@ -184,11 +201,17 @@ pub fn inspect(game_dir: &Path) -> Result<Status> {
     };
 
     // ---- minimapreveal ----
-    let _ = index.ensure_dir_tree();
-    let minimapreveal = detect_minimap(&mut index, &mut bundles);
+    let minimapreveal = match version {
+        GameVersion::Poe1 => detect_minimap_source(&mut bundles, &index),
+        GameVersion::Poe2 => {
+            let _ = index.ensure_dir_tree();
+            detect_minimap(&mut index, &mut bundles)
+        }
+    };
 
     Ok(Status {
         game_dir: game_dir.to_path_buf(),
+        version,
         game_running: crate::game::game_running(),
         forcezoom,
         current_zoom,
@@ -203,6 +226,48 @@ fn read_index_file(bundles: &mut GameBundles, index: &Index, path: &str) -> Resu
         .get(path)
         .ok_or_else(|| anyhow!("'{path}' not present in game index"))?;
     bundles.read(index, &rec)
+}
+
+/// PoE1 minimap reveal status: read the two shader sources and check whether
+/// the visibility edit is already in place.
+fn detect_minimap_source(bundles: &mut GameBundles, index: &Index) -> ModState {
+    let mut not_applied = false;
+    for path in [
+        patches::MINIMAP_VISIBILITY_FILE,
+        patches::MINIMAP_BLENDING_FILE,
+    ] {
+        let Ok(bytes) = read_index_file(bundles, index, path) else {
+            return ModState::Unsupported(format!("{path} not found"));
+        };
+        let text = latin1(&bytes);
+        let res = if path == patches::MINIMAP_VISIBILITY_FILE {
+            patches::edit_minimap_visibility(&text)
+        } else {
+            patches::edit_minimap_blending(&text, patches::POE1_MINIMAP_FILL, patches::POE1_MINIMAP_EDGE)
+        };
+        match res.1 {
+            patches::Fit::AlreadyDone => {}
+            patches::Fit::NoFit => {
+                return ModState::Unsupported(format!("{path}: minimap shader has an unknown layout"));
+            }
+            patches::Fit::Edited => not_applied = true,
+        }
+    }
+    if not_applied {
+        ModState::NotApplied
+    } else {
+        ModState::Applied
+    }
+}
+
+/// Decode bytes as Latin-1 (one byte per char). The shader sources are ASCII;
+/// this keeps a byte-exact round trip for anything else.
+pub fn latin1(bytes: &[u8]) -> String {
+    bytes.iter().map(|&b| b as char).collect()
+}
+
+fn from_latin1(s: &str) -> Vec<u8> {
+    s.chars().map(|c| c as u8).collect()
 }
 
 fn detect_minimap(index: &mut Index, bundles: &mut GameBundles) -> ModState {
@@ -452,7 +517,7 @@ pub fn apply(
     progress: &dyn Fn(&str, f32),
 ) -> Result<ApplySummary> {
     if crate::game::game_running() {
-        bail!("Path of Exile 2 is running â€” close the game first");
+        bail!("Path of Exile is running - close the game first");
     }
     progress("Reading index...", 0.0);
     let bdir = bundles_dir(game_dir);
@@ -461,6 +526,7 @@ pub fn apply(
     let b = bundle::read_bundle(&idx_bytes).context("decoding _.index.bin")?;
     let mut index = Index::parse(&b.data).context("parsing index")?;
     let mut bundles = GameBundles::new(&bdir);
+    let version = detect_version(&index);
 
     let mut state = State::load(game_dir);
 
@@ -488,7 +554,7 @@ pub fn apply(
     if want(patches::ID_FORCEZOOM) {
         progress("Patching camera zoom...", 0.05);
         let mut count = 0usize;
-        for path in patches::FORCEZOOM_TARGETS {
+        for path in patches::forcezoom_targets(version) {
             let Some(rec) = index.get(path) else { continue };
             let bytes = bundles.read(&index, &rec)?;
             let text = decode_utf16(&bytes);
@@ -534,88 +600,56 @@ pub fn apply(
 
     // ---- minimap reveal ----
     if want(patches::ID_MINIMAP) {
-        progress("Locating compiled minimap shaders...", 0.25);
-        let mut minimap_edits = 0usize;
-        let mut minimap_already = 0usize;
-        let manifests = patches::shader_manifests();
-        let mut missing_any = false;
-        for m in &manifests {
-            let dir = format!("cachedhlslshaders/{}", m.api);
-            // Find the files whose content hash is one of the manifest originals
-            // (or is already the replacement: patched by another tool).
-            let mut found: Vec<(String, usize, bool)> = Vec::new(); // (path, entry idx, is_original)
-            let known: Vec<(&str, usize)> = match m.api {
-                "dx12" => vec![
-                    ("cachedhlslshaders/dx12/be003a8a07397f70f09f33eb2583da22", 0),
-                    ("cachedhlslshaders/dx12/74820b4303857ebab1ed0f0d413215fb", 1),
-                ],
-                _ => vec![
-                    ("cachedhlslshaders/vulkan/a10418eecad89d6de2a6a33e040d0e2e", 0),
-                    ("cachedhlslshaders/vulkan/243320e3b626af09268e7db577d2ce37", 1),
-                ],
-            };
-            for (p, idx) in &known {
-                if let Some(rec) = index.get(p) {
-                    let bytes = bundles.read(&index, &rec)?;
-                    let h = hash::sha256_hex(&bytes);
-                    if h == m.entries[*idx].0 {
-                        found.push((p.to_string(), *idx, true));
-                    } else if h == m.entries[*idx].1 {
-                        found.push((p.to_string(), *idx, false));
+        if version == GameVersion::Poe1 {
+            progress("Patching minimap shaders...", 0.25);
+            let mut minimap_edits = 0usize;
+            let mut minimap_already = 0usize;
+            for path in [
+                patches::MINIMAP_VISIBILITY_FILE,
+                patches::MINIMAP_BLENDING_FILE,
+            ] {
+                let Some(rec) = index.get(path) else {
+                    failed.push(format!("minimapreveal: {path} missing"));
+                    continue;
+                };
+                let bytes = bundles.read(&index, &rec)?;
+                let text = latin1(&bytes);
+                let (new_text, fit) = if path == patches::MINIMAP_VISIBILITY_FILE {
+                    patches::edit_minimap_visibility(&text)
+                } else {
+                    patches::edit_minimap_blending(
+                        &text,
+                        patches::POE1_MINIMAP_FILL,
+                        patches::POE1_MINIMAP_EDGE,
+                    )
+                };
+                match fit {
+                    patches::Fit::Edited => {
+                        edits.push((path.to_string(), from_latin1(&new_text)));
+                        minimap_edits += 1;
                     }
+                    patches::Fit::AlreadyDone => minimap_already += 1,
+                    patches::Fit::NoFit => failed.push(format!(
+                        "minimapreveal: {path} has an unknown layout for this game version"
+                    )),
                 }
             }
-            if found.len() < m.entries.len() {
-                let _ = index.ensure_dir_tree();
-                if let Ok(paths) = index.dir_paths(&dir) {
-                    for p in paths {
-                        if found.iter().any(|(q, _, _)| q == &p) {
-                            continue;
-                        }
-                        let Some(rec) = index.get(&p) else { continue };
-                        let bytes = bundles.read(&index, &rec)?;
-                        let h = hash::sha256_hex(&bytes);
-                        for (i, e) in m.entries.iter().enumerate() {
-                            if (h == e.0 || h == e.1)
-                                && !found.iter().any(|(_, j, _)| *j == i)
-                            {
-                                found.push((p.clone(), i, h == e.0));
-                            }
-                        }
-                    }
-                }
+            if minimap_edits == 0 && minimap_already == 2 {
+                unchanged.push(patches::ID_MINIMAP.into());
             }
-            if found.len() < m.entries.len() {
-                missing_any = true;
-                failed.push(format!(
-                    "minimapreveal: {} shader blob(s) not found for this game version ({} of {})",
-                    m.api,
-                    found.len(),
-                    m.entries.len()
-                ));
-            }
-            for (path, i, is_original) in found {
-                if !is_original {
-                    minimap_already += 1;
-                    continue; // another tool already replaced it: leave it be
-                }
-                let e = &m.entries[i];
-                let blob = patches::embedded_shader_blobs()
-                    .into_iter()
-                    .find(|(api, repl, _)| *api == m.api && *repl == e.1)
-                    .ok_or_else(|| anyhow!("embedded shader blob missing for {}", e.1))?;
-                edits.push((path, blob.2.to_vec()));
-                minimap_edits += 1;
-            }
-            let _ = missing_any;
-            let _ = dir;
+            detail.push(format!(
+                "Reveal minimap: {minimap_edits} shader source file(s) updated, {minimap_already} already patched"
+            ));
+        } else {
+            apply_minimap_blobs(
+                &mut index,
+                &mut bundles,
+                &mut edits,
+                &mut detail,
+                &mut unchanged,
+                &mut failed,
+            );
         }
-        if minimap_edits == 0 && minimap_already > 0 && !failed.iter().any(|f| f.starts_with("minimapreveal")) {
-            unchanged.push(patches::ID_MINIMAP.into());
-        }
-        detail.push(format!(
-            "Reveal minimap: {minimap_edits} shader blob(s) replaced, {minimap_already} already replaced by another tool"
-        ));
     }
 
     // ---- extra GgpXedit patches (Null*/Silent*/Mute*/Remove*/...) ----
@@ -836,7 +870,7 @@ fn write_index_file(idx_file: &Path, bytes: &[u8]) -> Result<()> {
 /// Revert our own edits (leaves anything the old tool changed untouched).
 pub fn revert(game_dir: &Path) -> Result<usize> {
     if crate::game::game_running() {
-        bail!("Path of Exile 2 is running â€” close the game first");
+        bail!("The game is running - close it first");
     }
     let bdir = bundles_dir(game_dir);
     let idx_file = crate::index::index_path(&bdir);
@@ -878,3 +912,95 @@ pub fn auto_should_apply(settings: &Settings, status: &Status) -> bool {
 }
 
 
+
+/// PoE2 minimap reveal: replace the precompiled minimap shader blobs found by
+/// content hash (DX12 + Vulkan).
+fn apply_minimap_blobs(
+    index: &mut Index,
+    bundles: &mut GameBundles,
+    edits: &mut Vec<(String, Vec<u8>)>,
+    detail: &mut Vec<String>,
+    unchanged: &mut Vec<String>,
+    failed: &mut Vec<String>,
+) {
+    let mut minimap_edits = 0usize;
+    let mut minimap_already = 0usize;
+    let manifests = patches::shader_manifests();
+    for m in &manifests {
+        let dir = format!("cachedhlslshaders/{}", m.api);
+        let mut found: Vec<(String, usize, bool)> = Vec::new(); // (path, entry idx, is_original)
+        let known: Vec<(&str, usize)> = match m.api {
+            "dx12" => vec![
+                ("cachedhlslshaders/dx12/be003a8a07397f70f09f33eb2583da22", 0),
+                ("cachedhlslshaders/dx12/74820b4303857ebab1ed0f0d413215fb", 1),
+            ],
+            _ => vec![
+                ("cachedhlslshaders/vulkan/a10418eecad89d6de2a6a33e040d0e2e", 0),
+                ("cachedhlslshaders/vulkan/243320e3b626af09268e7db577d2ce37", 1),
+            ],
+        };
+        for (p, idx) in &known {
+            if let Some(rec) = index.get(p) {
+                let Ok(bytes) = bundles.read(index, &rec) else { continue };
+                let h = hash::sha256_hex(&bytes);
+                if h == m.entries[*idx].0 {
+                    found.push((p.to_string(), *idx, true));
+                } else if h == m.entries[*idx].1 {
+                    found.push((p.to_string(), *idx, false));
+                }
+            }
+        }
+        if found.len() < m.entries.len() {
+            let _ = index.ensure_dir_tree();
+            if let Ok(paths) = index.dir_paths(&dir) {
+                for p in paths {
+                    if found.iter().any(|(q, _, _)| q == &p) {
+                        continue;
+                    }
+                    let Some(rec) = index.get(&p) else { continue };
+                    let Ok(bytes) = bundles.read(index, &rec) else { continue };
+                    let h = hash::sha256_hex(&bytes);
+                    for (i, e) in m.entries.iter().enumerate() {
+                        if (h == e.0 || h == e.1) && !found.iter().any(|(_, j, _)| *j == i) {
+                            found.push((p.clone(), i, h == e.0));
+                        }
+                    }
+                }
+            }
+        }
+        if found.len() < m.entries.len() {
+            failed.push(format!(
+                "minimapreveal: {} shader blob(s) not found for this game version ({} of {})",
+                m.api,
+                found.len(),
+                m.entries.len()
+            ));
+        }
+        for (path, i, is_original) in found {
+            if !is_original {
+                minimap_already += 1;
+                continue; // another tool already replaced it: leave it be
+            }
+            let e = &m.entries[i];
+            match patches::embedded_shader_blobs()
+                .into_iter()
+                .find(|(api, repl, _)| *api == m.api && *repl == e.1)
+            {
+                Some(b) => {
+                    edits.push((path, b.2.to_vec()));
+                    minimap_edits += 1;
+                }
+                None => failed.push(format!("minimapreveal: embedded shader blob missing for {}", e.1)),
+            }
+        }
+    }
+    if minimap_edits == 0
+        && minimap_already > 0
+        && !failed.iter().any(|f| f.starts_with("minimapreveal"))
+    {
+        unchanged.push(patches::ID_MINIMAP.into());
+    }
+    detail.push(format!(
+        "Reveal minimap: {minimap_edits} shader blob(s) replaced, {minimap_already} already replaced by another tool"
+    ));
+}

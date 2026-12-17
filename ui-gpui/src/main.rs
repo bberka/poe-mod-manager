@@ -1,4 +1,4 @@
-//! PoE2 Mod Manager - GPUI front-end, black dark theme.
+﻿//! PoE2 Mod Manager - GPUI front-end, black dark theme.
 //!
 //! Engine: `poe2_mod_manager` library (same crate as the CLI/Win32 binary).
 //! `--cli ...` is handled by the shared command line in the library.
@@ -81,14 +81,15 @@ impl AppState {
     fn refresh(&mut self) {
         let Some(dir) = self.game_dir.clone() else {
             self.status = None;
-            self.status_line = "Path of Exile 2 not found. Use Browse to pick the game folder.".into();
+            self.status_line = "No Path of Exile folder set. Use Browse to pick the game folder.".into();
             return;
         };
         match ops::inspect(&dir) {
             Ok(st) => {
                 let running = st.game_running;
                 self.status_line = format!(
-                    "{}  ·  {}",
+                    "{} | {} | {}",
+                    st.version.display_name(),
                     dir.display(),
                     if running { "game is running" } else { "game is closed" }
                 );
@@ -262,7 +263,7 @@ impl AppState {
             }
             None => {
                 self.status_line =
-                    "Could not find Path of Exile 2. Use Browse to pick the game folder.".into()
+                    "Could not find Path of Exile. Use Browse to pick the game folder.".into()
             }
         }
     }
@@ -341,7 +342,7 @@ impl Render for AppState {
                 div()
                     .text_sm()
                     .text_color(rgb(MUTED))
-                    .child("Camera zoom, enemy health bars and full minimap for Path of Exile 2."),
+                    .child("Camera zoom, enemy health bars and full minimap for Path of Exile and Path of Exile 2."),
             );
 
         // game folder row
@@ -407,7 +408,7 @@ impl Render for AppState {
                             .justify_center()
                             .cursor_pointer()
                             .text_color(rgb(0xffffff))
-                            .child(if checked { "✓" } else { "" })
+                            .child(if checked { "âœ“" } else { "" })
                             .on_click(cx.listener({
                                 let id = id.to_string();
                                 move |this: &mut AppState, _: &gpui::ClickEvent, _w, cx| {
@@ -452,7 +453,7 @@ impl Render for AppState {
             .items_center()
             .gap_2()
             .child(div().text_sm().text_color(rgb(TEXT)).child("Camera zoom"))
-            .child(round_button("−", "zoom-down", cx, {
+            .child(round_button("âˆ’", "zoom-down", cx, {
                 move |this: &mut AppState, cx: &mut Context<AppState>| {
                     this.settings.zoom = (this.settings.zoom - 0.05).max(1.0);
                     this.sync_settings();
@@ -496,7 +497,7 @@ impl Render for AppState {
                             .justify_center()
                             .text_color(rgb(0xffffff))
                             .text_xs()
-                            .child(if auto_apply { "✓" } else { "" }),
+                            .child(if auto_apply { "âœ“" } else { "" }),
                     )
                     .child(
                         div()
@@ -627,7 +628,7 @@ impl Render for AppState {
             .bg(rgb(BG))
             .text_color(rgb(TEXT))
             .child(header)
-            .child(div().text_xs().text_color(rgb(MUTED)).child("Path of Exile 2 folder"))
+            .child(div().text_xs().text_color(rgb(MUTED)).child("Game folder (Path of Exile or Path of Exile 2)"))
             .child(game_row)
             .child(mods_col)
             .child(
