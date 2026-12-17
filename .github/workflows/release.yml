@@ -3,12 +3,18 @@ name: Release Windows app
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag (vMAJOR.MINOR.PATCH)
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -18,15 +24,20 @@ jobs:
       contents: write
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}\target
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
+      - name: Validate the tag format
+        shell: pwsh
+        run: |
+          if ($env:RELEASE_TAG -cnotmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') { throw "Expected vMAJOR.MINOR.PATCH, got $env:RELEASE_TAG" }
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
           persist-credentials: false
       - name: Validate the release version
         shell: pwsh
         run: |
-          $tag = $env:GITHUB_REF_NAME
-          if ($tag -notmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') { throw "Expected vMAJOR.MINOR.PATCH, got $tag" }
+          $tag = $env:RELEASE_TAG
           foreach ($manifest in @('Cargo.toml', 'ui-gpui/Cargo.toml')) {
             $metadata = cargo metadata --locked --no-deps --format-version 1 --manifest-path $manifest | ConvertFrom-Json
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -40,13 +51,13 @@ jobs:
           ./scripts/package.ps1
           $exe = (Resolve-Path ./dist/poe-mod-manager.exe).Path
           $version = & $exe --cli app-version | ForEach-Object { $_ }
-          if ($LASTEXITCODE -ne 0 -or "v$version" -cne $env:GITHUB_REF_NAME) { throw "Unexpected packaged version: $version" }
+          if ($LASTEXITCODE -ne 0 -or "v$version" -cne $env:RELEASE_TAG) { throw "Unexpected packaged version: $version" }
           if ((Get-Item -LiteralPath $exe).Length -gt 64MB) { throw "Executable exceeds the updater download limit" }
       - name: Publish
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = $env:GITHUB_REF_NAME
+          $tag = $env:RELEASE_TAG
           gh release create $tag dist/poe-mod-manager.zip dist/poe-mod-manager.exe --verify-tag --generate-notes
           exit $LASTEXITCODE

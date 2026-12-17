@@ -188,6 +188,8 @@ Scripts in `scripts\`:
 
 Update both Cargo manifests to the same `MAJOR.MINOR.PATCH` and regenerate their lockfiles. Commit those files with your changes, then push the commit and its matching tag, for example `v0.2.0`. The [Windows release workflow](.github/workflows/release.yml) tests the tagged source, verifies the packaged executable reports that version, and publishes both downloads to GitHub Releases. The app uses the executable and its SHA-256 digest from the stable release.
 
+To publish an existing tag that has no release yet, run the same workflow from the Actions tab and enter the tag.
+
 ## Credits and license
 
 The patch definitions (camera zoom targets, monster HP stat lines, minimap shader replacements and the extra mods) come from the GgpXedit patcher.
