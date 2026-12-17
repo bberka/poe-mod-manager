@@ -1,21 +1,22 @@
-PoE2 Mod Manager
-================
+Path of Exile Mod Manager
+=========================
 
 What it does
-  Changes three things in Path of Exile 2:
+  Supports Path of Exile and Path of Exile 2.
     - camera zoom (1.9x by default, 1.0x to 2.5x from the window)
     - enemy health bars always visible
     - full minimap
 
 Before you start
-  Close Path of Exile 2. The tool will not change the game while it is running.
+  Close the game before applying mods.
 
 First time
-  1. Unzip this folder anywhere you like, for example Documents\PoE2 Mod Manager.
+  1. Unzip this folder anywhere you like, for example Documents\Path of Exile Mod Manager.
   2. Double-click poe2-mod-manager.exe.
-  3. Steam installs are found on their own. If the window says "Path of Exile 2
-     not found", click Browse... and pick the folder that contains Bundles2
-     (usually C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2).
+  3. Click Browse... to select the game you want to change. Pick the folder
+     that contains Bundles2. Steam normally puts it in
+     C:\Program Files (x86)\Steam\steamapps\common\Path of Exile
+     or C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2.
   4. Tick the mods you want and set the camera zoom.
   5. Click Apply mods and wait for "Applied - N file(s) changed".
   6. Start the game.
@@ -38,7 +39,7 @@ Undo
     poe2-mod-manager.exe --cli revert
 
 If something goes wrong
-  "Path of Exile 2 is running": close the game and try again.
+  "Path of Exile is running": close the game and try again.
   Nothing changed after Apply mods: read the log at the bottom of the window.
   The game will not start: click "Revert my edits" and start the game again.
   If it still fails, verify the game files in Steam.
@@ -51,4 +52,4 @@ Command line (optional)
   poe2-mod-manager.exe --cli list-mods
 
 Source code, license (GPL-3.0) and issues:
-  https://github.com/bberka/poe2-mod-manager
+  https://github.com/bberka/poe-mod-manager

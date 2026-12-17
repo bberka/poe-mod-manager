@@ -1,6 +1,6 @@
-# PoE2 Mod Manager
+# Path of Exile Mod Manager
 
-A small Windows program that changes three things in Path of Exile 2, and in Path of Exile 1 as well:
+A Windows mod manager for Path of Exile and Path of Exile 2. Both games support these three mods.
 
 | Mod | Effect |
 | --- | --- |
@@ -10,22 +10,27 @@ A small Windows program that changes three things in Path of Exile 2, and in Pat
 
 It edits the game's own data files under `Bundles2`. No AutoHotkey, no .NET runtime and no other tool is needed.
 
-## Path of Exile 1
+## Choose a game
 
-The same three mods work on Path of Exile 1. Point the tool at the Path of Exile folder (it contains `Bundles2\_.index.bin`; the Steam default is `C:\Program Files (x86)\Steam\steamapps\common\Path of Exile`) with Browse... in the window, or pass `--game "C:\...\Path of Exile"` on the command line. The tool reads the game folder and picks the right files on its own: PoE1 has its own list of camera files, and its minimap reveal edits the shader source instead of replacing compiled shaders.
+Click **Browse...** to select the game you want to mod, or pass its folder with `--game` on the command line. Select the folder containing `Bundles2\_.index.bin`.
 
-The extra mod ids in the table below are PoE2 patches. On PoE1 they are not tested.
+| Game | Default Steam folder |
+| --- | --- |
+| Path of Exile | `C:\Program Files (x86)\Steam\steamapps\common\Path of Exile` |
+| Path of Exile 2 | `C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2` |
+
+The manager detects the game from the selected folder and tracks applied mods separately for each install.
 
 ## Install
 
 Works on Windows 10 and 11, 64-bit, on Steam, Epic and standalone installs.
 
-1. Download `poe2-mod-manager.zip` from the [Releases page](https://github.com/bberka/poe2-mod-manager/releases/latest).
-2. Unzip the folder somewhere you can find it, for example `Documents\PoE2 Mod Manager`.
-3. Close Path of Exile. The tool will not change the game while it is running.
+1. Download `poe2-mod-manager.zip` from the [Releases page](https://github.com/bberka/poe-mod-manager/releases/latest).
+2. Unzip the folder somewhere you can find it, for example `Documents\Path of Exile Mod Manager`.
+3. Close the game before applying mods.
 4. Double-click `poe2-mod-manager.exe`.
 5. If Windows says "Windows protected your PC", click More info and then Run anyway. The file is not code signed.
-6. The window finds the game folder on its own when the game was installed through Steam. If it shows "No Path of Exile folder set", click Browse... and pick the game folder. It contains `Bundles2\_.index.bin`; the Steam default is `C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2` or `C:\Program Files (x86)\Steam\steamapps\common\Path of Exile`.
+6. Check the game shown in the window. Click Browse... to switch games or select an install manually.
 7. Tick the mods you want and set the camera zoom.
 8. Click Apply mods and wait for the line that starts with "Applied -".
 9. Start the game.
@@ -49,7 +54,7 @@ A game patch replaces the files the tool changed, and the mods stop working. Any
 
 Re-apply uses the mods and zoom from your last Apply, not the current checkboxes or zoom control. Setting the zoom to 2.2 and not clicking Apply mods leaves the next re-apply at the old value.
 
-## Install extra mods
+## Extra mods for Path of Exile 2
 
 The window lists the three main mods. Thirty more ids exist and are applied from the command line. To see them all:
 
@@ -63,7 +68,7 @@ Apply any set by listing the ids after `--mods`:
 poe2-mod-manager.exe --cli apply --mods forcezoom,minimapreveal,monsterhpbar,nullfog,nullshadows --zoom 1.9
 ```
 
-The extra ids are ports of the old patcher's toggles and have not been tested against the current game version. Apply them with the game closed and use Revert my edits if something looks wrong.
+The extra IDs come from the old patcher's PoE2 rules. Compatibility with Path of Exile 1 is unverified. Apply them with the game closed and use Revert my edits if something looks wrong.
 
 Ids that are omitted are not applied; a plain `apply` with no flags re-applies the last applied set. The ids:
 
@@ -109,7 +114,7 @@ Press Revert my edits in the window, or run `poe2-mod-manager.exe --cli revert`.
 ## If something goes wrong
 
 - "Windows protected your PC": click More info, then Run anyway.
-- "Path of Exile 2 is running": close the game and click again.
+- "Path of Exile is running": close the game and click again.
 - Nothing changed after Apply mods: read the log at the bottom of the window.
 - The game does not start: press Revert my edits, then start the game again. If it still fails, verify the game files in Steam.
 
@@ -124,7 +129,13 @@ poe2-mod-manager.exe --cli list-mods
 poe2-mod-manager.exe --cli version
 ```
 
-All commands accept `--game DIR` to point at a game folder other than the saved one.
+Pass `--game DIR` to `status`, `apply`, `reapply` or `revert` to target a specific install. For example, this applies the three core mods to the default Steam install of Path of Exile.
+
+```
+poe2-mod-manager.exe --cli apply --game "C:\Program Files (x86)\Steam\steamapps\common\Path of Exile" --mods forcezoom,monsterhpbar,minimapreveal --zoom 1.9
+```
+
+The `version` command reports the Path of Exile 2 patch server version.
 
 ## How it works
 
@@ -151,7 +162,7 @@ Scripts in `scripts\`:
 | `update.ps1 -StatusOnly` | Shows what is applied. |
 | `update.ps1 -Mods a,b -Zoom 1.9` | Applies a specific set instead of re-applying. |
 
-`game_path.txt` in the repo root stores the game folder used by the update scripts.
+`game_path.txt` can select a game folder for the update scripts. With no entry, the scripts use the app's saved game or an auto-detected install.
 
 ## Credits and license
 

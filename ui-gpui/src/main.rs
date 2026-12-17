@@ -1,4 +1,4 @@
-﻿//! PoE2 Mod Manager - GPUI front-end, black dark theme.
+﻿//! Path of Exile Mod Manager - GPUI front-end, black dark theme.
 //!
 //! Engine: `poe2_mod_manager` library (same crate as the CLI/Win32 binary).
 //! `--cli ...` is handled by the shared command line in the library.
@@ -81,7 +81,7 @@ impl AppState {
     fn refresh(&mut self) {
         let Some(dir) = self.game_dir.clone() else {
             self.status = None;
-            self.status_line = "No Path of Exile folder set. Use Browse to pick the game folder.".into();
+            self.status_line = "No game folder selected. Use Browse to select your install.".into();
             return;
         };
         match ops::inspect(&dir) {
@@ -336,7 +336,7 @@ impl Render for AppState {
                     .text_2xl()
                     .font_weight(gpui::FontWeight::BOLD)
                     .text_color(rgb(TEXT))
-                    .child("PoE2 Mod Manager"),
+                    .child("Path of Exile Mod Manager"),
             )
             .child(
                 div()
@@ -719,7 +719,7 @@ fn main() {
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(gpui::TitlebarOptions {
-                    title: Some("PoE2 Mod Manager".into()),
+                    title: Some("Path of Exile Mod Manager".into()),
                     ..Default::default()
                 }),
                 ..Default::default()

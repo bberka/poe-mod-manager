@@ -2,9 +2,9 @@
 name = "poe2-mod-manager"
 version = "0.1.0"
 edition = "2021"
-description = "Fast native PoE2 bundle mod manager: force camera zoom, always show enemy HP bars, reveal the minimap. Re-applies automatically after game updates."
+description = "Native mod manager for Path of Exile and Path of Exile 2: force camera zoom, always show enemy HP bars, reveal the minimap. Re-applies automatically after game updates."
 license = "GPL-3.0-or-later"
-repository = "https://github.com/bberka/poe2-mod-manager"
+repository = "https://github.com/bberka/poe-mod-manager"
 build = "build.rs"
 
 [[bin]]

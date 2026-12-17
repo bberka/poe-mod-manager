@@ -2,9 +2,9 @@
 name = "poe2-mod-manager-gpui"
 version = "0.1.0"
 edition = "2024"
-description = "PoE2 Mod Manager — GPUI front-end (black dark theme)"
+description = "Path of Exile Mod Manager — GPUI front-end (black dark theme)"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/bberka/poe2-mod-manager"
+repository = "https://github.com/bberka/poe-mod-manager"
 
 [[bin]]
 name = "poe2-mod-manager-gpui"

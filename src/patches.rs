@@ -2,7 +2,7 @@
 //!
 //! * `forcezoom`     – Force Camera Zoom (edits `.ot` text files)
 //! * `monsterhpbar`  – Always Show Monster HP Bar (edits `monster.ot`)
-//! * `minimapreveal` – Minimap Reveal (replaces precompiled shader blobs by hash)
+//! * `minimapreveal` – Minimap Reveal (edits the game's minimap shaders)
 //!
 //! All three are expressed as: given the original file bytes, return the new
 //! bytes (or `None` when the file does not need changing / is already patched).
@@ -31,7 +31,7 @@ pub fn description(id: &str) -> &'static str {
     match id {
         ID_FORCEZOOM => "Locks the camera at a fixed zoom level (default 1.9x) for the player and boss cameras.",
         ID_MONSTERHP => "Every monster shows its health bar (max life / energy shield set to 1).",
-        ID_MINIMAP => "Reveals the entire minimap by swapping the precompiled minimap shaders (DX12 + Vulkan).",
+        ID_MINIMAP => "Reveals the entire minimap.",
         _ => "",
     }
 }

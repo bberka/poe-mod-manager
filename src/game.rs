@@ -181,7 +181,7 @@ pub fn find_game_dir() -> Option<PathBuf> {
             return Some(p);
         }
     }
-    auto_detect().or_else(auto_detect_poe1)
+    auto_detect()
 }
 
 fn auto_detect_steam_for(appid: &str, fallback_dir: &str) -> Option<PathBuf> {
@@ -209,8 +209,12 @@ fn auto_detect_steam_for(appid: &str, fallback_dir: &str) -> Option<PathBuf> {
     None
 }
 
-/// Auto-detect a PoE2 install (Steam first, then standalone / Epic defaults).
+/// Find an installed game, checking Path of Exile 2 first.
 pub fn auto_detect() -> Option<PathBuf> {
+    auto_detect_poe2().or_else(auto_detect_poe1)
+}
+
+fn auto_detect_poe2() -> Option<PathBuf> {
     if let Some(p) = auto_detect_steam_for(APP_POE2, "Path of Exile 2") {
         return Some(p);
     }

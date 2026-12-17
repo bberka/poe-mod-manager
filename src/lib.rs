@@ -1,4 +1,4 @@
-//! PoE2 Mod Manager engine library.
+//! Path of Exile Mod Manager engine library.
 //!
 //! Exposes the bundle/index codec, the patch definitions and the apply /
 //! inspect / revert operations so both the CLI/Win32 binary and the GPUI

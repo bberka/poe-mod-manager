@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    Pull, rebuild, and re-apply PoE2 Mod Manager mods after a game update.
+    Pull, rebuild, and re-apply Path of Exile Mod Manager mods after a game update.
 
 .DESCRIPTION
     Runs from a repo checkout:
@@ -12,8 +12,8 @@
     game_path.txt lives in the repo root and is updated when -GameDir is given.
 
 .PARAMETER GameDir
-    Path to the Path of Exile 2 install. Defaults to the path stored in
-    game_path.txt next to this script's parent folder.
+    Path to the Path of Exile or Path of Exile 2 install. Defaults to the entry
+    in game_path.txt, then the app's saved game or an auto-detected install.
 
 .PARAMETER Mods
     Comma separated mod ids. Default: zoom + minimap reveal.
@@ -71,14 +71,15 @@ if (-not (Test-Path -LiteralPath $exe)) { throw "poe2-mod-manager-gpui.exe not f
 if ($GameDir) {
     $resolved = $GameDir
     try { $resolved = (Resolve-Path -LiteralPath $GameDir).Path } catch { }
-    $text = "# PoE2 Mod Manager - game install path.`r`n" +
+    $text = "# Path of Exile Mod Manager - game install path.`r`n" +
             "# Written/updated by scripts\update.ps1. One line, absolute path.`r`n" +
             $resolved + "`r`n"
     [System.IO.File]::WriteAllText($pathFile, $text, [System.Text.Encoding]::ASCII)
     Write-Host "game path saved: $pathFile"
 }
 
-$common = @("--game", $GameDir)
+$common = @()
+if ($GameDir) { $common = @("--game", $GameDir) }
 
 if ($StatusOnly) {
     Write-Host "`n== status" -ForegroundColor Cyan

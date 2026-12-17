@@ -174,7 +174,7 @@ impl App {
 
     fn refresh_status(&mut self, show_errors: bool) {
         let Some(game_dir) = self.game_dir.clone() else {
-            self.set_status_line("Path of Exile 2 not found â€” use Browse to select the folder.");
+            self.set_status_line("No game folder selected. Use Browse to select your install.");
             return;
         };
         match ops::inspect(&game_dir) {
@@ -186,7 +186,7 @@ impl App {
                 } else {
                     ""
                 };
-                self.set_status_line(&format!("{} â€” {}{running}", game_dir.display(), idx_summary(&st)));
+                self.set_status_line(&format!("{} ({}) {running}", st.version.display_name(), idx_summary(&st)));
                 if ops::auto_should_apply(&self.settings, &st) {
                     let key = format!(
                         "{:?}|{:?}|{:?}|{:?}",
@@ -338,7 +338,7 @@ impl App {
     fn do_browse(&mut self) {
         use windows_sys::Win32::UI::Shell::{SHBrowseForFolderW, SHGetPathFromIDListW, BROWSEINFOW};
         unsafe {
-            let title = wide("Select the Path of Exile 2 folder");
+            let title = wide("Select a Path of Exile or Path of Exile 2 install");
             let mut bi: BROWSEINFOW = std::mem::zeroed();
             bi.hwndOwner = self.hwnd;
             bi.lpszTitle = title.as_ptr();
@@ -380,7 +380,7 @@ impl App {
                 self.refresh_status(true);
                 self.log(&format!("Found game at {}", p.display()));
             }
-            None => self.set_status_line("Could not auto-detect Path of Exile 2 â€” use Browse."),
+            None => self.set_status_line("Could not find either game. Use Browse to select your install."),
         }
     }
 
@@ -732,17 +732,17 @@ fn create_controls(app: &mut App) {
             h
         };
 
-        mk(app, "STATIC", "PoE2 Mod Manager", SS_LEFT, 0, ID_TITLE, app.font_title);
+        mk(app, "STATIC", "Path of Exile Mod Manager", SS_LEFT, 0, ID_TITLE, app.font_title);
         mk(
             app,
             "STATIC",
-            "Camera zoom Â· enemy health bars Â· minimap reveal â€” edits PoE2's bundle index directly, no external tools or DLLs. Re-applies automatically after game updates.",
+            "Camera zoom, enemy health bars and minimap reveal for Path of Exile and Path of Exile 2.",
             SS_LEFT,
             0,
             ID_SUBTITLE,
             app.font_small,
         );
-        mk(app, "STATIC", "Path of Exile 2 folder", SS_LEFT, 0, ID_GAME_LABEL, app.font_small);
+        mk(app, "STATIC", "Game folder", SS_LEFT, 0, ID_GAME_LABEL, app.font_small);
         mk(
             app,
             "EDIT",
@@ -890,7 +890,7 @@ pub fn run() -> i32 {
         };
         RegisterClassExW(&wc);
 
-        let title = wide("PoE2 Mod Manager");
+        let title = wide("Path of Exile Mod Manager");
         let scale = dpi as f64 / 96.0;
         let (w, h) = ((780.0 * scale) as i32, (760.0 * scale) as i32);
         let sw = GetSystemMetrics(SM_CXSCREEN);

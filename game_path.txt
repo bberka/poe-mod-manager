@@ -1,3 +1,3 @@
-# PoE2 Mod Manager - game install path.
-# Written/updated by scripts\update.ps1. One line, absolute path.
-C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2
+# Path of Exile Mod Manager - game install path.
+# Leave blank to use the app's saved game or auto-detect an install.
+# To select a game for update scripts, enter its absolute path here.

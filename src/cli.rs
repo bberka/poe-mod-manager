@@ -249,7 +249,7 @@ pub fn run(args: &[String]) -> i32 {
     let cmd = rest.get(0).map(|s| s.as_str()).unwrap_or("help");
     let args = &rest;
     if cmd == "--help" || cmd == "-h" || cmd == "help" {
-        println!("poe2-mod-manager - mod manager for Path of Exile and Path of Exile 2\n");
+        println!("Path of Exile Mod Manager (Path of Exile and Path of Exile 2)\n");
         println!("Window:");
         println!("  poe2-mod-manager                       open the window");
         println!("Command line:");
@@ -259,7 +259,7 @@ pub fn run(args: &[String]) -> i32 {
         println!("  --cli reapply [--game DIR]             re-apply all mods after a game patch");
         println!("  --cli revert [--game DIR]              undo the edits");
         println!("  --cli list-mods                        print all mod ids");
-        println!("  --cli version                          current game version from the patch server");
+        println!("  --cli version                          current Path of Exile 2 version from the patch server");
         return 0;
     }
 
@@ -269,16 +269,7 @@ pub fn run(args: &[String]) -> i32 {
             .and_then(|i| args.get(i + 1).cloned())
     };
 
-    let game_dir: Option<PathBuf> = flag("--game").map(PathBuf::from).or_else(|| {
-        let s = game::Settings::load();
-        s.game_dir.map(PathBuf::from).filter(|p| p.exists())
-    });
-    let resolve_dir = || -> Option<PathBuf> {
-        match &game_dir {
-            Some(p) if game::validate_game_dir(p).is_ok() => Some(p.clone()),
-            _ => game::auto_detect(),
-        }
-    };
+    let resolve_dir = || flag("--game").map(PathBuf::from).or_else(game::find_game_dir);
 
     match cmd {
         "list-mods" => {
